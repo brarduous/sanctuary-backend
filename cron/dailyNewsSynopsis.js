@@ -36,15 +36,26 @@ async function callOpenAIAndProcessResult(systemPrompt, userPrompt, maxTokens, r
   return generatedContent;
 }
 
-async function generateDailyNewsSynopsisFromLast24h() {
+async function generateDailyNewsSynopsisFromLast24h({ retryFailed = false } = {}) {
   const startTime = Date.now();
   console.log('Generating daily news synopsis from today so far');
   const editionDate = new Date().toISOString().slice(0, 10);
   // Claim before any feed or model work. The database key also serializes overlapping cron jobs.
   const { error: claimError } = await supabase.from('news_daily_generation_runs')
     .insert({ edition_date: editionDate, status: 'started' });
-  if (claimError?.code === '23505') return { skipped: true, reason: 'Daily edition already attempted' };
-  if (claimError) throw claimError;
+  if (claimError?.code === '23505') {
+    if (!retryFailed) return { skipped: true, reason: 'Daily edition already attempted' };
+    // An operator can reclaim a failed zero-token run. The conditional update
+    // lets only one caller retry and keeps completed editions and paid attempts protected.
+    const retry = await supabase.from('news_daily_generation_runs')
+      .update({ status: 'started' })
+      .eq('edition_date', editionDate).eq('status', 'failed').eq('tokens', 0)
+      .select('edition_date').maybeSingle();
+    if (retry.error) throw retry.error;
+    if (!retry.data) return { skipped: true, reason: 'Daily edition is not eligible for retry' };
+  } else if (claimError) {
+    throw claimError;
+  }
   let sources;
   try {
     sources = await fetchDailyBriefSources();
@@ -84,7 +95,7 @@ async function generateDailyNewsSynopsisFromLast24h() {
         await logEvent('error', 'backend', null, 'save_daily_news_synopsis', 'Failed to save daily news synopsis', { error: insertError.message }, Date.now() - startTime);
         throw insertError;
       } else {
-        await supabase.from('news_daily_generation_runs').update({status:'completed',tokens:(aiResponse.tokens || 0)+readerReview.tokens}).eq('edition_date',editionDate);
+        await supabase.from('news_daily_generation_runs').update({status:'completed',error:null,tokens:(aiResponse.tokens || 0)+readerReview.tokens}).eq('edition_date',editionDate);
         logEvent('ai', 'backend', null, 'save_daily_news_synopsis', 'Successfully saved daily news synopsis', {tokens: (aiResponse.tokens || 0)+readerReview.tokens, sourceCount:sources.length}, Date.now() - startTime);
         console.log('Successfully saved daily news synopsis:', data?.[0]);
       }
@@ -103,5 +114,7 @@ async function generateDailyNewsSynopsisFromLast24h() {
 module.exports = { generateDailyNewsSynopsisFromLast24h };
 
 if (require.main === module) {
-  generateDailyNewsSynopsisFromLast24h().catch(error=>{console.error(error.message);process.exitCode=1;});
+  generateDailyNewsSynopsisFromLast24h({ retryFailed: process.argv.includes('--retry-failed') }).then(result => {
+    if (result?.skipped) console.log(result.reason);
+  }).catch(error=>{console.error(error.message);process.exitCode=1;});
 }

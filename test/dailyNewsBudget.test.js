@@ -19,11 +19,26 @@ test('daily source input rejects stale, future, duplicate, short and unauthorize
 });
 
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-function pipeline({duplicate=false,accepted=true}={}) {
+function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens}={}) {
  const calls=[],writes=[];
  const db={from(table){return {
    insert(payload){writes.push({table,payload}); if(table==='news_daily_generation_runs')return {error:duplicate ? {code:'23505'}:null};return {select:async()=>({data:[payload]})};},
-   update(payload){writes.push({table,payload});return {eq:async()=>({error:null})};}
+   update(payload){
+     writes.push({table,payload});
+     if(payload.status !== 'started') return {eq:async()=>({error:null})};
+     const filters={};
+     const query={
+       eq(key,value){filters[key]=value;return query;},
+       select(){return query;},
+       async maybeSingle(){
+         assert.equal(filters.edition_date,new Date().toISOString().slice(0,10));
+         assert.equal(filters.status,'failed');
+         assert.equal(filters.tokens,0);
+         return {data:filters.status===existingStatus && filters.tokens===existingTokens ? {} : null};
+       }
+     };
+     return query;
+   }
  };}};
  class OpenAI { constructor(options){assert.equal(options.maxRetries,0);this.chat={completions:{create:async request=>{calls.push(request);return {choices:[{finish_reason:'stop',message:{content:'{}'}}],usage:{total_tokens:100}};}}};} }
  const module={exports:{}};
@@ -41,6 +56,17 @@ function pipeline({duplicate=false,accepted=true}={}) {
 }
 test('duplicate daily invocation makes no model calls',async()=>{
  const p=pipeline({duplicate:true});await p.run();assert.equal(p.calls.length,0);
+});
+test('operator retries only a failed zero-token edition',async()=>{
+ const failed=pipeline({duplicate:true,existingStatus:'failed',existingTokens:0});
+ await failed.run({retryFailed:true});
+ assert.equal(failed.calls.length,2);
+ assert.ok(failed.writes.some(w=>w.payload.status==='completed' && w.payload.error===null));
+ for(const [existingStatus,existingTokens] of [['started',0],['completed',0],['failed',100]]){
+   const blocked=pipeline({duplicate:true,existingStatus,existingTokens});
+   assert.equal((await blocked.run({retryFailed:true})).skipped,true);
+   assert.equal(blocked.calls.length,0);
+ }
 });
 test('daily generation makes one capped draft and one capped review',async()=>{
  const p=pipeline();await p.run();assert.equal(p.calls.length,2);assert.equal(p.calls[0].max_completion_tokens,6000);assert.equal(p.calls[1].maxTokens,2000);
