@@ -42,7 +42,7 @@ test('duplicate daily invocation makes no model calls',async()=>{
  const p=pipeline({duplicate:true});await p.run();assert.equal(p.calls.length,0);
 });
 test('daily generation makes one capped draft and one capped review',async()=>{
- const p=pipeline();await p.run();assert.equal(p.calls.length,2);assert.equal(p.calls[0].max_completion_tokens,6000);assert.equal(p.calls[1].maxTokens,2000);
+ const p=pipeline();await p.run();assert.equal(p.calls.length,2);assert.equal(p.calls[0].max_completion_tokens,6000);assert.equal(p.calls[0].model,'gpt-6.2-sol');assert.equal(p.calls[1].maxTokens,2000);assert.equal(p.calls[1].model,'gpt-6.3-astra');
  assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===120));
 });
 test('failed review preserves previous edition and does not trigger a paid rewrite',async()=>{
