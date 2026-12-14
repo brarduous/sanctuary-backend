@@ -96,6 +96,12 @@ test('migration matches runtime defaults, upgrades deprecated devotional models 
     await db.exec('set role anon');
     await assert.rejects(db.query('select * from ai_model_assignments'), /permission denied/);
     await assert.rejects(db.query('select * from operational_errors'), /permission denied/);
+    await db.exec('reset role');
+    await db.query("insert into operational_errors (workflow, code) values ('quality', 'fixture')");
+    await db.exec(readFileSync(path.join(root, 'supabase/rollbacks/20261214120000.sql'), 'utf8'));
+    assert.equal((await db.query('select general_model from devotional_quality_runtime')).rows[0].general_model, 'gpt-6.1-sol');
+    assert.equal((await db.query('select workflow from operational_errors')).rows[0].workflow, 'quality');
+    assert.equal((await db.query('select count(*)::int as count from ai_model_assignments')).rows[0].count, Object.keys(DEFAULT_MODELS).length);
   } finally {
     await db.close();
   }
