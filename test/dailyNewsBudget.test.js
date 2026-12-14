@@ -19,7 +19,7 @@ test('daily source input rejects stale, future, duplicate, short and unauthorize
 });
 
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens}={}) {
+function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens,finishReason='stop'}={}) {
  const calls=[],writes=[];
  const db={from(table){return {
    insert(payload){writes.push({table,payload}); if(table==='news_daily_generation_runs')return {error:duplicate ? {code:'23505'}:null};return {select:async()=>({data:[payload]})};},
@@ -40,7 +40,7 @@ function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens}=
      return query;
    }
  };}};
- class OpenAI { constructor(options){assert.equal(options.maxRetries,0);this.chat={completions:{create:async request=>{calls.push(request);return {choices:[{finish_reason:'stop',message:{content:'{}'}}],usage:{total_tokens:100}};}}};} }
+ class OpenAI { constructor(options){assert.equal(options.maxRetries,0);this.chat={completions:{create:async request=>{calls.push(request);return {choices:[{finish_reason:finishReason,message:{content:'{}'}}],usage:{total_tokens:100}};}}};} }
  const module={exports:{}};
  const replacements={
   '@supabase/supabase-js':{createClient:()=>db},openai:OpenAI,dotenv:{config(){}},
@@ -71,6 +71,13 @@ test('operator retries only a failed zero-token edition',async()=>{
 test('daily generation makes one capped draft and one capped review',async()=>{
  const p=pipeline();await p.run();assert.equal(p.calls.length,2);assert.equal(p.calls[0].max_completion_tokens,6000);assert.equal(p.calls[1].maxTokens,2000);
  assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===120));
+});
+test('an incomplete draft records its usage without reviewing or publishing',async()=>{
+ const p=pipeline({finishReason:'length'});
+ await assert.rejects(p.run(),/completion budget/);
+ assert.equal(p.calls.length,1);
+ assert.ok(p.writes.some(w=>w.payload.status==='failed' && w.payload.tokens===100));
+ assert.ok(!p.writes.some(w=>w.table==='daily_news_synopses'));
 });
 test('failed review preserves previous edition and does not trigger a paid rewrite',async()=>{
  const p=pipeline({accepted:false});await assert.rejects(p.run(),/Unsupported claim/);assert.equal(p.calls.length,2);
