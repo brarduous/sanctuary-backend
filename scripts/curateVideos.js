@@ -1,3 +1,4 @@
+const { chatCompletion } = require('../utils/modelRegistry');
 const supabase = require('../config/supabase');
 const openai = require('../config/openai');
 const { getRenderedPrompt } = require('../prompts');
@@ -120,8 +121,7 @@ async function curateVideos() {
           video_batch: textForAnalysis
         });
 
-        const analysis = await openai.chat.completions.create({
-          model: "gpt-4o-mini", // <-- MASSIVE COST SAVING: Use mini for classification
+        const analysis = await chatCompletion(openai, 'moderation', {
           messages: [{
             role: "system",
             content: systemPrompt

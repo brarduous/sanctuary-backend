@@ -1,12 +1,14 @@
+const { reportOperationalError } = require('./operationalErrors');
+const { DEFAULT_MODELS, resolveModel } = require('./modelRegistry');
 const openai = require('../config/openai');
 
-const QUALITY_MODEL = process.env.OPENAI_QUALITY_MODEL || 'gpt-5.6-sol';
+const QUALITY_MODEL = DEFAULT_MODELS.quality;
 const QUALITY_REASONING_EFFORT = process.env.OPENAI_QUALITY_REASONING_EFFORT || 'medium';
 const QUALITY_TIMEOUT_MS = Number(process.env.OPENAI_QUALITY_TIMEOUT_MS || 300000);
 // Initial request + two retries before a model failure reaches the product UI.
 const QUALITY_MAX_RETRIES = Number(process.env.OPENAI_QUALITY_MAX_RETRIES || 2);
-const QUALITY_INPUT_USD_PER_MILLION = Number(process.env.OPENAI_QUALITY_INPUT_USD_PER_MILLION || 5);
-const QUALITY_OUTPUT_USD_PER_MILLION = Number(process.env.OPENAI_QUALITY_OUTPUT_USD_PER_MILLION || 30);
+const QUALITY_INPUT_USD_PER_MILLION = Number(process.env.OPENAI_QUALITY_INPUT_USD_PER_MILLION || 2);
+const QUALITY_OUTPUT_USD_PER_MILLION = Number(process.env.OPENAI_QUALITY_OUTPUT_USD_PER_MILLION || 10);
 
 const getUsage = (response) => ({
   inputTokens: response.usage?.input_tokens || 0,
@@ -40,7 +42,7 @@ async function callStructuredResponse({
   schema,
   schemaName,
   maxOutputTokens = 6000,
-  model = QUALITY_MODEL,
+  model,
   reasoningEffort = QUALITY_REASONING_EFFORT,
   timeoutMs = QUALITY_TIMEOUT_MS,
   maxRetries = QUALITY_MAX_RETRIES,
@@ -48,6 +50,7 @@ async function callStructuredResponse({
   requireCompleted = false,
   responseClient = openai,
 }) {
+  model ||= responseClient === openai ? await resolveModel('quality') : QUALITY_MODEL;
   const startedAt = Date.now();
   const attempts = [];
   let response;
@@ -87,7 +90,10 @@ async function callStructuredResponse({
       attemptRecord.errorClass = errorClass;
       if (onAttempts) await onAttempts(attempts);
       finalError = error;
-      if (attempt > maxRetries || !isRetryableAttemptError(errorClass)) throw error;
+      if (attempt > maxRetries || !isRetryableAttemptError(errorClass)) {
+        await reportOperationalError('structured_response', error, { model });
+        throw error;
+      }
       await new Promise((resolve) => setTimeout(resolve, Math.min(2000, 500 * (2 ** (attempt - 1)))));
     }
   }

@@ -1,3 +1,4 @@
+const { chatCompletion } = require('../utils/modelRegistry');
 // scripts/generate-syllabus.js
 require('dotenv').config();
 const { createClient } = require('@supabase/supabase-js');
@@ -15,8 +16,7 @@ const generateSyllabus = async () => {
   const prompt = `${await fetchPrompt('devotional_syllabus_generator')}\n\nCalendar year: ${calendarYear}\n\nApply the following to daily featured verses; weekly anchor passages may remain broader.\n${FEATURED_SCRIPTURE_POLICY}`;
 
   console.log("Generating yearly syllabus...");
-  const completion = await openai.chat.completions.create({
-    model: "gpt-5-nano",
+  const completion = await chatCompletion(openai, 'chat', {
     messages: [{ role: "system", content: prompt }],
     response_format: { type: "json_object" }
   });

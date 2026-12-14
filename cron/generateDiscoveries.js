@@ -10,8 +10,14 @@ async function generateDiscoveries() {
   const config=configFromEnv();
   // Provision the cron before migrations without touching an older database.
   if(!config.enabled)return {generated:false,reason:'disabled'};
+  const { resolveModel } = require('../utils/modelRegistry');
   const {createDiscoveryModels}=require('../utils/discoveryModels');
-  const db=require('../config/supabase'),models=createDiscoveryModels(config);
+  const db = require('../config/supabase');
+  const [generatorModel, verifier, adversarial] = await Promise.all([
+    resolveModel('discovery_writer'), resolveModel('discovery_verifier'), resolveModel('discovery_adversarial'),
+  ]);
+  if (verifier === adversarial) throw new Error('Discovery requires two distinct verification models.');
+  const models = createDiscoveryModels({ ...config, generatorModel, reviewModels: [verifier, adversarial] });
   const dailySets=await require('../utils/discoveryDailySets').ensureDailySets({db,models,config});
   return {generated:dailySets.published>0,dailySets,status:dailySets.status};
 }

@@ -1,3 +1,4 @@
+const { chatCompletion } = require('../utils/modelRegistry');
 const supabase = require('../config/supabase');
 const openai = require('../config/openai'); // Using your existing config
 const { getRenderedPrompt, getPersonalizedDevotionalPrompt, getAdviceGuidancePrompt, getScripturalOutlookPrompt, getDailyNewsSynopsisPrompt } = require('../prompts');
@@ -275,8 +276,7 @@ async function evaluate() {
         });
 
         try {
-            const response = await openai.chat.completions.create({
-                model: "gpt-4o",
+            const response = await chatCompletion(openai, 'chat', {
                 messages: [{ role: "system", content: judgeSystemPrompt }],
                 response_format: { type: "json_object" }
             });

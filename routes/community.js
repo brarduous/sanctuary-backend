@@ -35,7 +35,7 @@ router.post('/community/request', authenticateUser, async (req, res) => {
         const aiResponse = await callOpenAIAndProcessResult(
             systemPrompt,
             `Request: "${content}"`,
-            'gpt-4o-mini', // Fast & cheap
+            'moderation',
             500,
             "json_object"
         );

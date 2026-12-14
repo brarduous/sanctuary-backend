@@ -138,9 +138,10 @@ router.post('/generate-devotional', authenticateUser, aiLimiter, async (req, res
             const generatedContent = await callOpenAIAndProcessResult(
                 systemPrompt,
                 userPrompt,
-                runtime.personalized_model,
+                'personalized_devotional',
                 5000, 
-                "json_object" // Using JSON mode ensures we reliably get the fields we need
+                "json_object",
+                runtime.personalized_model
             );
 
             // parse generatedContent to json

@@ -37,7 +37,7 @@ test('promotion requires meaningful gain and no per-case accuracy or other dimen
 test('model selection escalates weak curriculum planning and keeps personalization comparisons economical', () => {
   assert.equal(challengerModel('general','gpt-5-mini',{accuracy:75,freshness:55},1),'gpt-6-astra');
   assert.equal(challengerModel('personalized','gpt-4o',{accuracy:80,freshness:65},0),'gpt-6.1-sol');
-  assert.equal(challengerModel('general','gpt-6.1-sol',{accuracy:85,freshness:70},0),'gpt-6-astra');
+  assert.equal(challengerModel('general','gpt-6.1-sol',{accuracy:85,freshness:70},0),'gpt-6.3-astra');
 });
 test('ongoing prompt refinement carries at most four public editorial observations as bounded data', () => {
   const reviews=Array.from({length:8},(_,i)=>({...grade(String(i)),freshness:50,evidence:[`Repeated illustration ${i}: ${'x'.repeat(500)}`]}));
