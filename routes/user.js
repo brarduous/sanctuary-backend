@@ -1,3 +1,4 @@
+const { chatCompletion } = require('../utils/modelRegistry');
 const express = require('express');
 const router = express.Router();
 const supabase = require('../config/supabase');
@@ -496,8 +497,7 @@ router.post('/feedback', authenticateUser, ownAccount, async (req, res) => {
                         negative_feedback: feedback.negative
                 });
 
-        const completion = await openai.chat.completions.create({
-            model: "gpt-4o",
+        const completion = await chatCompletion(openai, 'chat', {
             messages: [{ role: "system", content: systemPrompt }]
         });
 

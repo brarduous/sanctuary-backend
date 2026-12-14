@@ -1,6 +1,6 @@
-const DEFAULT_MODEL = 'gpt-6.1-sol';
+const DEFAULT_MODEL = 'gpt-6.2-sol';
 const QUALITY_POLICY_VERSION = 'devotional-quality-v1';
-const MODELS = ['gpt-4o', 'gpt-5-mini', 'gpt-6.1-sol', 'gpt-6-astra'];
+const MODELS = ['gpt-4o', 'gpt-5-mini', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'];
 const RULES = {
   variety: 'Vary the opening situation, illustration, emotional tension, and delivery across days. Recent full reflections are exclusions for examples, not just titles. Do not default to breathing, pausing, settling your shoulders, or putting down a phone as an opening. Do not reuse a group chat, group text, notification, or scrolling illustration if one appeared in the preceding seven days. When PLANNING, vary the observable action too: if recent days already use messages, scheduled meetings, recurring check-ins, or calendar commitments, choose a different same-day response rather than another appointment. When PERSONALIZING, preserve the assigned practice and vary avoidable repetition in its framing. A coherent weekly theme is welcome; recycled delivery is not.',
   helpfulness: 'Give one passage-specific insight and a feasible same-day action. Explain why that action follows from this passage. Avoid interchangeable encouragement and universal texting prescriptions.',
@@ -24,7 +24,12 @@ function validateRuntime(row) {
 async function loadRuntime(db = require('../config/supabase')) {
   const result = await db.from('devotional_quality_runtime').select('*').eq('id', 1).maybeSingle();
   if (result.error && !['42P01', 'PGRST205'].includes(result.error.code)) throw result.error;
-  return validateRuntime({ ...defaults(), ...result.data });
+  const runtime = { ...defaults(), ...result.data };
+  for (const lane of ['general', 'personalized']) {
+    const key = lane + '_model';
+    if (['gpt-4o', 'gpt-5-mini'].includes(runtime[key])) runtime[key] = DEFAULT_MODEL;
+  }
+  return validateRuntime(runtime);
 }
 function overlay(runtime, lane) {
   const rules = (runtime[`${lane}_rules`] || []).map(key => RULES[key]).join('\n');
@@ -66,7 +71,7 @@ function normalizeReview(value, expectedIds) {
 }
 const score = rows => rows.reduce((sum, row) => sum + (row.helpfulness + row.accuracy + row.audience + row.freshness) / 4, 0) / rows.length;
 function challengerModel(lane, current, averages, concerns = 0) {
-  if (!['gpt-4o','gpt-5-mini'].includes(current)) return 'gpt-6-astra';
+  if (!['gpt-4o','gpt-5-mini'].includes(current)) return 'gpt-6.3-astra';
   return lane === 'general' && (concerns > 0 || averages.accuracy < 85 || averages.freshness < 60) ? 'gpt-6-astra' : 'gpt-6.1-sol';
 }
 function mayPromote(baseline, candidate) {

@@ -1,3 +1,4 @@
+const { resolveModel } = require('../utils/modelRegistry');
 const crypto = require('node:crypto');
 const { VOICE, EVALUATION_CRITERIA } = require('../utils/audienceContentPolicy');
 const { loadRuntime, overlay, RULES, repetitionReport, normalizeReview, mayPromote, score, challengerModel, QUALITY_POLICY_VERSION, selectEditorialFocus } = require('../utils/devotionalQuality');
@@ -56,7 +57,7 @@ async function reviewSamples(client, model, samples, context = {}) {
 const { validateDevotionalOutput:validateTrial } = require('../utils/devotionalQuality');
 
 async function runDevotionalQualityReview({ db = require('../config/supabase'), client = require('../config/openai'), now = new Date(), dryRun = false,
-  reviewerModel = process.env.DEVOTIONAL_REVIEW_MODEL || 'gpt-6-astra', lanes = ['general','personalized'] } = {}) {
+  reviewerModel, lanes = ['general','personalized'] } = {}) {
   if (!lanes.length || new Set(lanes).size !== lanes.length || lanes.some(lane=>!['general','personalized'].includes(lane))) throw Error('Invalid review lanes');
   const window = reviewWindow(now);
   if (!dryRun) {
@@ -66,7 +67,8 @@ async function runDevotionalQualityReview({ db = require('../config/supabase'), 
   const report = { ...window, reviewerModel, policyVersion:QUALITY_POLICY_VERSION, sourceCommit:process.env.RENDER_GIT_COMMIT || null, maxCompletionTokensPerRun:188000,
     scoring: 'model editorial estimates; not audience research or independent source verification', lanes: {}, changes: [] };
   try {
-    const runtime = await loadRuntime(db);
+    reviewerModel ||= await resolveModel('editorial_review');
+  const runtime = await loadRuntime(db);
     report.before = runtime;
     const [general, personalized, plans] = await Promise.all([
       db.from('general_devotionals').select('date,title,scripture_reference,scripture_text,content,short_form,prayer').gte('date', window.start).lt('date', window.end).order('date').then(unwrap),

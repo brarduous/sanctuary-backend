@@ -30,12 +30,13 @@ services:
         value: 7
       - key: DISCOVERY_MAX_TOKENS_PER_RUN
         value: 150000
-      - key: DISCOVERY_GENERATOR_MODEL
-        value: gpt-6.1-sol
-      - key: DISCOVERY_VERIFIER_MODEL
-        value: gpt-6.1-sol
-      - key: DISCOVERY_ADVERSARIAL_MODEL
-        value: gpt-6-astra
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
+        sync: false
+
   - type: cron
     name: sanctuary-news-editorial-audit
     runtime: node
@@ -61,6 +62,11 @@ services:
         sync: false
       - key: RESEND_WEBHOOK_SECRET
         sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
+        sync: false
+
   - type: cron
     name: sanctuary-news-daily-briefing
     runtime: node
@@ -82,6 +88,11 @@ services:
         sync: false
       - key: NEWSLETTER_TOKEN_SECRET
         sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
+        sync: false
+
   - type: cron
     name: sanctuary-general-devotionals-daily
     runtime: node
@@ -109,6 +120,13 @@ services:
         value: "2026-09-28"
       - key: GENERAL_DEVOTIONAL_CURRICULUM_V2_START_THEME_WEEK
         value: 31
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
+        sync: false
+
   - type: cron
     name: sanctuary-devotional-weekly-quality
     runtime: node
@@ -128,8 +146,13 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
-      - key: DEVOTIONAL_REVIEW_MODEL
-        value: gpt-6-astra
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
+        sync: false
+
   - type: cron
     name: sanctuary-hourly-app-quality
     runtime: node
@@ -151,6 +174,13 @@ services:
         sync: false
       - key: QUALITY_API_BASE_URL
         value: https://api.sanctuaryapp.us
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
+        sync: false
+
   - type: cron
     name: sanctuary-weekly-content-quality
     runtime: node
@@ -172,8 +202,12 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
-      - key: APP_QUALITY_REVIEW_MODEL
-        value: gpt-6-astra
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
+        sync: false
 
   - type: cron
     name: sanctuary-automatic-content-replacements
@@ -194,6 +228,12 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
+        sync: false
 
   - type: cron
     name: sanctuary-daily-news-overview
@@ -209,4 +249,38 @@ services:
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: OPENAI_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
+        sync: false
+
+  - type: cron
+    name: sanctuary-ai-model-health
+    runtime: node
+    plan: starter
+    region: oregon
+    schedule: "0 9 * * *"
+    buildCommand: npm ci
+    startCommand: node cron/checkAiModels.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OPERATIONAL_ALERT_EMAIL
+        sync: false
+      - key: OPERATIONAL_ALERT_FROM
         sync: false

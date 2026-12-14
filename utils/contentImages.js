@@ -1,3 +1,4 @@
+const { resolveModel, runModel } = require('./modelRegistry');
 const openai = require('../config/openai');
 const supabase = require('../config/supabase');
 const { normalizeContentImageBuffer } = require('./imageAspect');
@@ -65,7 +66,6 @@ async function generateContentImage({
     body,
 }) {
     const prompt = buildContentImagePrompt({ contentType, title, scripture, illustration, outline, body });
-    const imageModel = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-1';
     const outputFormat = process.env.OPENAI_IMAGE_FORMAT || 'jpeg';
     const bucketName = process.env.SUPABASE_CONTENT_IMAGE_BUCKET || DEFAULT_BUCKET;
     const extension = outputFormat === 'png' ? 'png' : outputFormat === 'webp' ? 'webp' : 'jpg';
@@ -74,8 +74,8 @@ async function generateContentImage({
 
     let imageData;
     for (let visualAttempt = 1; visualAttempt <= 2; visualAttempt += 1) {
-        const response = await openai.images.generate({
-            model: imageModel,
+        const response = await runModel('openai_image', model => openai.images.generate({
+            model,
             prompt: visualAttempt === 1 ? prompt : `${prompt}\nRegeneration requirement: the prior artwork was rejected because it contained lettering or a logo. Return only text-free visual artwork.`,
             size: process.env.OPENAI_IMAGE_SIZE || '1536x1024',
             quality: process.env.OPENAI_IMAGE_QUALITY || 'medium',
@@ -86,11 +86,11 @@ async function generateContentImage({
         }, {
             timeout: Number(process.env.OPENAI_IMAGE_TIMEOUT_MS || 180000),
             maxRetries: Number(process.env.OPENAI_IMAGE_MAX_RETRIES || 2),
-        });
+        }));
         const candidate = response.data?.[0]?.b64_json;
         if (!candidate) throw new Error('OpenAI image generation did not return base64 image data.');
         const validation = await callStructuredResponse({
-            model: process.env.OPENAI_IMAGE_VALIDATION_MODEL || process.env.OPENAI_QUALITY_MODEL || 'gpt-5.6-sol',
+            model: await resolveModel('image_validation'),
             reasoningEffort: 'low',
             maxOutputTokens: 300,
             maxRetries: 1,

@@ -52,7 +52,7 @@ router.post('/try-guidance', tryGuidanceLimiter, async (req, res) => {
         const guidance = await callOpenAIAndProcessResult(
             systemPrompt,
             `Situation: ${situation}\nCurrent private spiritual growth journey: No areas selected.`,
-            'gpt-4.1-2025-04-14',
+            'chat',
             2500,
             'json_object',
         );
@@ -184,7 +184,7 @@ router.post('/generate-advice', authenticateUser, aiLimiter, async (req, res) =>
             const generatedAdvice = await callOpenAIAndProcessResult(
                 systemPrompt,
                 userPrompt,
-                'gpt-4.1-2025-04-14',
+                'chat',
                 4000, 
                 "json_object"
             );

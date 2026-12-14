@@ -33,6 +33,7 @@ function pipeline({duplicate=false,accepted=true}={}) {
   '../utils/newsBrief':{parseDailyEditionResponse:()=>({synopsis:'Summary',details:'Details',stories:[],thought_to_remember:'Thought',prayer:'Prayer',tokens:100})},
   '../utils/dailyNewsSources':{fetchDailyBriefSources:async()=>[{title:'Reported story'}]},
   '../utils/newsReaderReview':{reviewNewsReaderCopy:async(client,options)=>{calls.push(options);return {accepted,issues:accepted?[]:['Unsupported claim'],tokens:20};}},
+  '../utils/modelRegistry':{chatCompletion:(client,_workflow,request)=>client.chat.completions.create(request)},
   '../utils/helpers':{logEvent:async()=>{}}
  };
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../cron/dailyNewsSynopsis.js'),'utf8'),{require:name=>{if(!(name in replacements))throw new Error(name);return replacements[name];},module,process:{env:{}},console:{log(){},error(){}},Date});

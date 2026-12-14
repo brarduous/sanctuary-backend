@@ -1,3 +1,4 @@
+const { reportOperationalError } = require('./utils/operationalErrors');
 const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
@@ -22,6 +23,15 @@ const stripeLayperson = process.env.STRIPE_SECRET_KEY_LAYPERSON ? require('strip
 
 const app = express();
 app.use(requestContext);
+app.use((req, res, next) => {
+    res.on('finish', () => {
+        if (res.statusCode < 500) return;
+        const route = req.route?.path;
+        const operation = typeof route === 'string' ? route : 'unmatched';
+        void reportOperationalError(req.method + ' ' + operation, { code: 'HTTP_SERVER_ERROR', status: res.statusCode }, { requestId: req.requestId });
+    });
+    next();
+});
 app.use(normalizeErrors);
 app.use(apiVersion);
 
@@ -511,7 +521,8 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 3001;
 if (require.main === module) {
     app.listen(PORT, () => console.log(`Backend server running on port ${PORT}`));
-    const dispatchChurchContent = () => dispatchDuePublicationNotifications(new Date()).catch((error) => console.error('[Church Content] Scheduled dispatch failed:', error));
+    const dispatchChurchContent = () => dispatchDuePublicationNotifications(new Date())
+        .catch(error => reportOperationalError('church_content_dispatch', error));
     setTimeout(dispatchChurchContent, 10000).unref();
     setInterval(dispatchChurchContent, 60000).unref();
 }

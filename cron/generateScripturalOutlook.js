@@ -1,3 +1,4 @@
+const { chatCompletion, runModel } = require('../utils/modelRegistry');
 // backend/cron/generateScripturalOutlook.js
 
 require('dotenv').config();
@@ -43,11 +44,9 @@ const supabase = createClient(supabaseUrl, supabaseServiceRoleKey);
 
 // --- Helper Functions ---
 
-async function callOpenAIAndProcessResult(systemPrompt, userPrompt, model, maxTokens, responseFormatType = "text") {
+async function callOpenAIAndProcessResult(systemPrompt, userPrompt, maxTokens, responseFormatType = "text") {
     try {
-        console.log(`Calling OpenAI model: ${model}`);
-        const chatCompletion = await openai.chat.completions.create({
-            model: model,
+        const completion = await chatCompletion(openai, 'news_writer', {
             messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userPrompt },
@@ -56,8 +55,7 @@ async function callOpenAIAndProcessResult(systemPrompt, userPrompt, model, maxTo
             response_format: { type: responseFormatType },
         });
 
-        let generatedContent = chatCompletion.choices[0].message.content;
-        generatedContent.tokens = chatCompletion.usage.total_tokens;
+        const generatedContent = completion.choices[0].message.content;
         if (responseFormatType === "json_object") {
             try {
                 return JSON.parse(generatedContent);
@@ -357,15 +355,16 @@ async function generateImage(prompt) {
     const startTime = Date.now();
     try {
         console.log('Generating image with prompt:', prompt.substring(0, 50) + '...');
-        const response = await gemini.models.generateContent({
-            model: "gemini-2.5-flash-image",
+        const response = await runModel('gemini_image', model => gemini.models.generateContent({
+            model,
+            config: { responseModalities: ['IMAGE'] },
             contents: [
                 {
                     role: 'user',
                     parts: [{ text: prompt }],
                 }
             ],
-        });
+        }));
 
         const parts = response?.candidates?.[0]?.content?.parts || response?.content?.parts || [];
         let imageUrl = null;
@@ -859,7 +858,6 @@ async function processTaxonomyThresholds(categoryIds, topicIds) {
                 const aiResponse = await callOpenAIAndProcessResult(
                     taxonomyPrompt,
                     `Generate JSON only.`,
-                    'gpt-5-mini',
                     2000,
                     'json_object'
                 );
@@ -1011,7 +1009,7 @@ async function generateAndSaveScripturalOutlook(options = {}) {
       let aiResponse,readerReview,readerFeedback='';
       for(let attempt=0;attempt<2;attempt++){
         try{
-          aiResponse=normalizeNewsReaderCopy(await callOpenAIAndProcessResult(outlookPrompt,promptInput+(readerFeedback ? '\nRequired corrections to the prior reader draft (editing feedback, not source facts): '+readerFeedback:''),'gpt-5-mini',10000,'json_object'));
+          aiResponse=normalizeNewsReaderCopy(await callOpenAIAndProcessResult(outlookPrompt,promptInput+(readerFeedback ? '\nRequired corrections to the prior reader draft (editing feedback, not source facts): '+readerFeedback:''),10000,'json_object'));
           readerReview=await reviewNewsReaderCopy(openai,{source:[article,...(article.corroboratingSources || [])],copy:aiResponse});
           if(readerReview.accepted)break;readerFeedback=readerReview.issues.join('; ');
         }catch(error){readerFeedback=error.message;readerReview={accepted:false};}

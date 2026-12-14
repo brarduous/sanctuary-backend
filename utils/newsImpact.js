@@ -1,3 +1,4 @@
+const { resolveModel, trackModelCall } = require('./modelRegistry');
 function clampScore(value) {
     const score = Number(value);
     if (!Number.isFinite(score)) return null;
@@ -18,7 +19,7 @@ function normalizeArticleForImpact(article = {}) {
 
 async function evaluateNewsImpactWithAI(openai, article, options = {}) {
     const normalized = normalizeArticleForImpact(article);
-    const model = options.model || process.env.NEWS_IMPACT_MODEL || 'gpt-5-mini';
+    const model = options.model || await resolveModel('news_analysis');
     const bodyExcerpt = normalized.body.slice(0, 3000);
 
     const systemPrompt = `You are an editorial severity-and-scope scorer for a national news homepage.
@@ -60,7 +61,7 @@ Scoring rules:
     });
 
     try {
-        const response = await openai.chat.completions.create({
+        const response = await trackModelCall('news_analysis', model, () => openai.chat.completions.create({
             model,
             messages: [
                 { role: 'system', content: systemPrompt },
@@ -68,7 +69,7 @@ Scoring rules:
             ],
             max_completion_tokens: 1200,
             response_format: { type: 'json_object' }
-        });
+        }));
 
         const content = response.choices?.[0]?.message?.content || '{}';
         const parsed = JSON.parse(content);

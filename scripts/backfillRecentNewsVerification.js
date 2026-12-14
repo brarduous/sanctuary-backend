@@ -57,7 +57,7 @@ async function run() {
   async function processArticle(article) {
     try {
       const promptInput = await getScripturalOutlookArticleInputPrompt(article, { categories: [], topics: [] });
-      const generated = await callOpenAIAndProcessResult(systemPrompt, promptInput, 'gpt-5-mini', 10000, 'json_object');
+      const generated = await callOpenAIAndProcessResult(systemPrompt, promptInput, 'news_writer', 10000, 'json_object');
       if (!generated || typeof generated !== 'object') throw new Error('Model did not return structured JSON.');
       const verification = await persistNewsVerification(article.id, article, generated.originalArticleAssessment || {});
       if (verification.confidenceScore < 90) {

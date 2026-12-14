@@ -1,3 +1,4 @@
+const { chatCompletion } = require('../utils/modelRegistry');
 const OpenAI = require('openai');
 const supabase = require('../config/supabase');
 const { applyAudiencePolicy } = require('../utils/audienceContentPolicy');
@@ -44,7 +45,6 @@ Return valid JSON only:
 const RECENT_WINDOW_DAYS = Number(process.env.TAXONOMY_REFRESH_DAYS || 15);
 const MIN_RECENT_ARTICLES = Number(process.env.TAXONOMY_REFRESH_THRESHOLD || 10);
 const MAX_ITEMS = Number(process.env.TAXONOMY_REFRESH_LIMIT || 0);
-const OPENAI_MODEL = process.env.TAXONOMY_REFRESH_MODEL || 'gpt-5-mini';
 const CONCURRENCY = Math.max(1, Number(process.env.TAXONOMY_REFRESH_CONCURRENCY || 3));
 const TYPES = (process.env.TAXONOMY_REFRESH_TYPES || 'category,topic')
   .split(',')
@@ -116,8 +116,7 @@ async function fetchRecentRelations({ relationTable, idColumn }) {
 }
 
 async function generateBreakdown(name, synopses) {
-  const response = await openai.chat.completions.create({
-    model: OPENAI_MODEL,
+  const response = await chatCompletion(openai, 'news_analysis', {
     messages: [
       { role: 'system', content: renderPrompt(name, synopses.join('\n\n')) },
       { role: 'user', content: 'Generate JSON only.' },

@@ -1,3 +1,4 @@
+const { runModel } = require('../utils/modelRegistry');
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
@@ -29,13 +30,13 @@ router.post('/transcribe', (req, res, next) => {
     // [!code ++] Rename file to include extension so OpenAI recognizes it
     fs.renameSync(originalPath, newPath);
 
-    // 1. Send to OpenAI Whisper
-    const transcription = await openai.audio.transcriptions.create({
+    // 1. Send to OpenAI transcription
+    const transcription = await runModel('transcription', model => openai.audio.transcriptions.create({
       file: fs.createReadStream(newPath), // [!code change] Use newPath
-      model: "whisper-1",
-      language: "en",
+      model,
+      ...(model === 'gpt-transcribe' ? { languages: ['en'] } : { language: 'en' }),
       prompt: "This is a sermon transcription. Expect theology terms, scripture references, and pastoral language."
-    });
+    }));
 
     // 2. Clean up temp file
     if (fs.existsSync(newPath)) {

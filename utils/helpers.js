@@ -1,3 +1,4 @@
+const { chatCompletion, trackModelCall } = require('./modelRegistry');
 const supabase = require('../config/supabase');
 const openai = require('../config/openai');
 
@@ -23,20 +24,22 @@ const logEvent = async (level, source, userId, action, message, details = {}, du
     }
 };
 
-async function callOpenAIAndProcessResult(systemPrompt, userPrompt, model, maxTokens, responseFormatType = "text") {
+async function callOpenAIAndProcessResult(systemPrompt, userPrompt, workflow, maxTokens, responseFormatType = "text", assignedModel) {
     try {
 
-        const chatCompletion = await openai.chat.completions.create({
-            model: model || 'gpt-5-nano',
+        const request = {
             messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userPrompt },
             ],
             response_format: { type: responseFormatType },
-        });
+        };
+        const completion = assignedModel
+            ? await trackModelCall(workflow, assignedModel, () => openai.chat.completions.create({ ...request, model: assignedModel }))
+            : await chatCompletion(openai, workflow || 'chat', request);
 
-        const generatedContent = chatCompletion.choices?.[0]?.message?.content || '';
-        const totalTokens = chatCompletion.usage?.total_tokens || null;
+        const generatedContent = completion.choices?.[0]?.message?.content || '';
+        const totalTokens = completion.usage?.total_tokens || null;
         if (responseFormatType === "json_object") {
             try {
                 const parsed = JSON.parse(generatedContent);

@@ -1,3 +1,4 @@
+const { chatCompletion } = require('../utils/modelRegistry');
 const { google } = require('googleapis');
 const supabase = require('../config/supabase');
 const openai = require('../config/openai');
@@ -60,8 +61,7 @@ async function processTag(item) {
                         valid_activities: VALID_ACTIVITIES
                 });
 
-        const completion = await openai.chat.completions.create({
-            model: "gpt-4o",
+        const completion = await chatCompletion(openai, 'chat', {
             messages: [{ role: "system", content: prompt }],
             response_format: { type: "json_object" }
         });

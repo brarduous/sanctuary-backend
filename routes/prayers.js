@@ -49,7 +49,7 @@ router.post('/generate-prayer', authenticateUser, aiLimiter, async (req, res) =>
             const generatedPrayer = await callOpenAIAndProcessResult(
                 systemPrompt,
                 userPrompt,
-                'gpt-4.1-2025-04-14',
+                'chat',
                 4000, // Max tokens for prayer
                 "text"
             );
