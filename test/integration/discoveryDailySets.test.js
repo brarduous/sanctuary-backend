@@ -327,3 +327,26 @@ test('prepared recovery preserves the failed epoch and publishes the exact prefl
   assert.deepEqual((await h.db.query('select r.content from discovery_daily_set_items i join discovery_revisions r using(discovery_id,revision) order by i.position')).rows.map(row=>row.content),items);
  }finally{await h.close();}
 });
+
+test('an approved preparation can fill an unscheduled day without spending a retry',async()=>{
+ const h=await createHarness({curriculum:true,dailySets:true});
+ try{
+  const verifications=refs.map((ref,index)=>{
+   const evidence=scriptureEvidence(ref),content=contentFor(evidence);
+   return assessCandidate(content,evidence,reviewed(content,evidence,levels[index]),{dailySet:true,targetDifficulty:levels[index]});
+  });
+  const items=refs.map((ref,index)=>({...contentFor(scriptureEvidence(ref)),difficulty:verifications[index].difficulty}));
+  const runId=randomUUID(),reviews=pair(items);
+  const summary={kind:'general-audience-replacement-v1',prepared:true,sets:[{date:today,plan:plan(today),items,verifications,reviews,approved:true}]};
+  await h.db.query("insert into discovery_generation_runs(id,policy_version,corpus_version,corpus_sha256,models,status,summary) values($1,'test',$2,$3,'{}','completed',$4)",[runId,corpus.version,corpus.sha256,summary]);
+  const {publishPrepared}=require('../../scripts/discoveries/publishPreparedDailySet');
+  const options={db:h.client,runId,date:today,operator:'test operator',reason:'Publish an independently reviewed first edition for this test.'};
+  assert.equal((await publishPrepared(options)).published,1);
+  const [job]=(await h.db.query('select epoch,status,plan,retry_history from discovery_daily_jobs')).rows;
+  assert.equal(job.epoch,0);
+  assert.equal(job.status,'published');
+  assert.deepEqual(job.retry_history,[]);
+  assert.deepEqual(job.plan.preparedPublication,{runId,operator:options.operator,reason:options.reason});
+  await assert.rejects(publishPrepared(options),/fails current evidence|active or published/);
+ }finally{await h.close();}
+});
