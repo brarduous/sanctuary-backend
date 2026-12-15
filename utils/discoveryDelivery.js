@@ -2,6 +2,21 @@ const {date,localDate}=require('./discoveries');
 function recycleForDate(runtime,day,through=process.env.DISCOVERY_RECYCLE_THROUGH){
  return Boolean(runtime?.recycle_unplayed_sets && (!through || (date(through) && day<=through)));
 }
+function publicTriviaStatus(data,presentationDate){
+ const {enabled,items}=data || {};
+ if(!enabled)return {status:'disabled',reason:'Public rollout disabled; no availability claim.'};
+ const complete=Array.isArray(items) && items.length===3 &&
+  new Set(items.map(item=>item?.id).filter(Boolean)).size===3 &&
+  items.every(item=>item.publicationDate===presentationDate) &&
+  [1,2,3].every(position=>items.some(item=>item.setPosition===position));
+ const sourceDate=complete && items[0].sourcePublicationDate;
+ const fallback=date(sourceDate) && sourceDate<presentationDate &&
+  items.every(item=>item.sourcePublicationDate===sourceDate);
+ return {
+  status:complete?'pass':'fail',visibleItems:Array.isArray(items)?items.length:0,
+  ...(fallback?{reviewedFallback:true,sourceDate}:{})
+ };
+}
 async function completionDate(db,userId,timeZone){
  if(timeZone)return localDate(new Date(),String(timeZone));
  const r=await db.from('user_profiles').select('notification_time_zone').eq('user_id',userId).maybeSingle();
@@ -33,4 +48,4 @@ async function presentCompletions(db,rows,today){
   return {...row,original_puzzle_date:original,daily_play_date:participationDate(row,deliveries),...(active.has(row.discovery_id)&&original===active.get(row.discovery_id)?{puzzle_date:today}:{})};
  });
 }
-module.exports={recycleForDate,presentCompletions,completionDate,deliveryHistory,participationDate};
+module.exports={recycleForDate,publicTriviaStatus,presentCompletions,completionDate,deliveryHistory,participationDate};
