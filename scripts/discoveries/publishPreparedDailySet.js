@@ -34,8 +34,9 @@ async function publishPrepared({db,runId,date,operator,reason,now=new Date()}){
   slot.sourceOptions.unshift({...chosen,angle:`Hand off completed preparation ${runId}. ${chosen.angle}`});
  }
  const job=unwrap(await db.from('discovery_daily_jobs').select('status').eq('publication_date',date).maybeSingle());
- if(job?.status!=='exhausted')throw Error('An exhausted unpublished day is required for prepared recovery.');
- unwrap(await db.rpc('discovery_daily_retry',{p_date:date,p_plan:plan,p_operator:operator,p_reason:reason}));
+ if(job && job.status!=='exhausted')throw Error('The date already has an active or published edition.');
+ if(job)unwrap(await db.rpc('discovery_daily_retry',{p_date:date,p_plan:plan,p_operator:operator,p_reason:reason}));
+ else plan.preparedPublication={runId,operator:operator.trim(),reason:reason.trim()};
  const byPrompt=new Map(set.items.map((item,index)=>[item.prompt,index]));
  const models={
   async generate({day,evidence,failures}){
