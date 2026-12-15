@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {createHarness,ADMIN,MEMBER}=require('../helpers/discoveryHarness');
-const {getWeek}=require('../../utils/discoveryCurriculum');
+const {configFromEnv,getWeek}=require('../../utils/discoveryCurriculum');
 const {localDate,shiftDate}=require('../../utils/discoveries');
 const {loadCorpus,scriptureEvidence}=require('../../utils/discoveryScripture');
 const {prepareSourceRepair,sourceRepairSql}=require('../../utils/discoverySourceRepair');
@@ -69,7 +69,7 @@ test('a writer-policy repair can reuse sources once, only with three audited ear
 });
 test('a reviewer change requires an audited old pair and cannot retry failures from the current pair',async t=>{
  const {h,date,snapshot}=await setup();t.after(()=>h.close());
- const previousReviewModels=['gpt-5-mini','gpt-6-astra'],reviewModels=['gpt-6.1-sol','gpt-6-astra'];
+ const previousReviewModels=['gpt-6.1-sol','gpt-6-astra'],reviewModels=configFromEnv({}).reviewModels;
  const manifest={...snapshot.manifest,mode:'reviewer_revision',writerVersion:WRITER_VERSION,previousReviewModels,reviewModels};
  const attempts=[1,2,3].map(attempt=>({publication_date:date,generation_epoch:2,attempt,status:'rejected',writer_version:manifest.writerVersion,review_models:previousReviewModels}));
  assert.throws(()=>prepareSourceRepair({...snapshot,manifest,attempts:attempts.map(a=>({...a,review_models:reviewModels}))}),/three rejected attempts/);

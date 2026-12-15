@@ -15,12 +15,15 @@ async function dailySetStatus(db,{now=new Date(),runwayDays=7}={}) {
 async function ensureDailySets({db,models,config=configFromEnv(),now=new Date(),runwayDays=7,maxDaysPerRun=config.maxDaysPerRun || 7,corpus=loadCorpus(),planForDate=buildDailySetPlan}={}) {
  const before=await dailySetStatus(db,{now,runwayDays});
  if(!config.enabled || config.autoApprove===false || !before.missingDates.length)return {generated:false,status:before};
+ const pendingDates=before.missingDates.filter(date=>!before.exhaustedDates.includes(date)).slice(0,maxDaysPerRun);
+ const counts={published:0,rejectedAttempts:0,exhausted:0,totalTokens:0,results:[]};
+ if(!pendingDates.length)return {...counts,generated:false,status:before};
  const runId=randomUUID();
  unwrap(await db.from('discovery_generation_runs').insert({id:runId,policy_version:POLICY,corpus_version:corpus.version,corpus_sha256:corpus.sha256,models:{generator:config.generatorModel,verifiers:config.reviewModels,format:'daily-set-v1'}}));
- const summary={runId,published:0,rejectedAttempts:0,exhausted:0,totalTokens:0,results:[]};
+ const summary={runId,...counts};
  const recent=unwrap(await db.from('discovery_revisions').select('content').order('created_at',{ascending:false}).limit(1000)).map(row=>row.content);
  try {
-  for(const date of before.missingDates.filter(date=>!before.exhaustedDates.includes(date)).slice(0,maxDaysPerRun)) {
+  for(const date of pendingDates) {
    if(summary.totalTokens>=config.maxTokensPerRun)break;
    const proposed=planForDate(date,corpus);
    const job=unwrap(await db.rpc('discovery_daily_claim',{p_date:date,p_plan:proposed,p_run:runId}));

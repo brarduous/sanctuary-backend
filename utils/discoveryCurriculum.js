@@ -1,4 +1,5 @@
 const {randomUUID}=require('node:crypto');
+const {DEFAULT_MODELS}=require('./modelRegistry');
 const {localDate,shiftDate,validateContent}=require('./discoveries');
 const {loadCorpus,scriptureEvidence,sha}=require('./discoveryScripture');
 const {VERSION,monday,buildWeekPlan}=require('./discoveryCurriculumPlan');
@@ -16,8 +17,8 @@ function configFromEnv(env=process.env) {
     if(!['true','false'].includes(env[name]))throw new Error(`${name} must be true or false.`);
     return env[name]==='true';
   };
-  const generatorModel=env.DISCOVERY_GENERATOR_MODEL || 'gpt-6.1-sol';
-  const reviewModels=[env.DISCOVERY_VERIFIER_MODEL || 'gpt-6.1-sol',env.DISCOVERY_ADVERSARIAL_MODEL || 'gpt-6-astra'];
+  const generatorModel=env.DISCOVERY_GENERATOR_MODEL || DEFAULT_MODELS.discovery_writer;
+  const reviewModels=[env.DISCOVERY_VERIFIER_MODEL || DEFAULT_MODELS.discovery_verifier,env.DISCOVERY_ADVERSARIAL_MODEL || DEFAULT_MODELS.discovery_adversarial];
   if(reviewModels[0]===reviewModels[1])throw new Error('Discovery verification requires two different model IDs.');
   return {enabled:boolean('DISCOVERY_CURRICULUM_ENABLED',true),autoApprove:boolean('DISCOVERY_AUTO_APPROVE_BIBLICAL',true),minimumScore:integer('DISCOVERY_MIN_EVIDENCE_SCORE',95,95,100),runwayDays:integer('DISCOVERY_RUNWAY_DAYS',30,7,90),maxDaysPerRun:integer('DISCOVERY_MAX_DAYS_PER_RUN',7,1,14),maxTokensPerRun:integer('DISCOVERY_MAX_TOKENS_PER_RUN',150000,1000,500000),generatorModel,reviewModels};
 }
