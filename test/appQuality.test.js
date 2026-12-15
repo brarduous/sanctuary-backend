@@ -16,9 +16,18 @@ test('real reader responses remain separate from model scores and small cohorts 
 });
 test('operations measure public delivery and keep unavailable audience, device and billing evidence unmeasured',async()=>{
  const db=createDatabase();db.tables.general_devotionals=Array.from({length:7},(_,i)=>({date:new Date(+now+i*86400000).toISOString().slice(0,10)}));db.tables.discovery_daily_sets=db.tables.general_devotionals.map(row=>({publication_date:row.date}));db.tables.discovery_daily_jobs=[];db.tables.notification_deliveries=[];db.tables.system_logs=[];db.tables.app_quality_reports=[];db.tables.devotional_quality_runs=[];
+ db.tables.system_logs=[
+  {id:15000,source:'backend',created_at:now.toISOString(),level:'info',duration_ms:100,details:{tokens:40}},
+  {id:14999,source:'other',created_at:now.toISOString(),level:'error',duration_ms:500},
+  {id:1,source:'backend',created_at:now.toISOString(),level:'error',duration_ms:500}
+ ];
  const requested=[];
  const fetcher=async url=>{requested.push(url);return {ok:true,json:async()=>url.includes('discoveries')?{enabled:true,items:[1,2,3].map(id=>({id,setPosition:id,publicationDate:'2026-11-02'}))}:[{created_at:now.toISOString()}]};};
  const report=await operationalReport({db,now,fetcher});assert.equal(report.areas.delivery.status,'pass');assert.equal(report.areas.helpfulness.status,'unmeasured');assert.equal(report.areas.subscriptions.status,'unmeasured');assert.equal(report.areas.usability.status,'unmeasured');assert.equal(report.overallGrade,null);
+ assert.equal(report.areas.performance.status,'measured');
+ assert.equal(report.areas.performance.sampleCount,1);
+ assert.equal(report.areas.performance.populationCapped,true);
+ assert.equal(report.areas.cost.reportedTokens,40);
  assert.equal(requested.some(url=>url.includes('scriptural-outlooks')),false);
  const stale=await operationalReport({db,now,fetcher:async url=>url.includes('daily-news-synopses')?{ok:true,json:async()=>[{created_at:'2026-09-24T00:00:00Z'}]}:fetcher(url)});assert.equal(stale.areas.delivery.status,'fail');assert.equal(stale.releaseGate,'needs_attention');
  db.tables.discovery_daily_sets=db.tables.discovery_daily_sets.filter(row=>row.publication_date!=='2026-11-02');
