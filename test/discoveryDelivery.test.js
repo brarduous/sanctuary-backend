@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),{randomUUID}=require('node:crypto');
 const {PGlite,types}=require('@electric-sql/pglite');const {localDate,shiftDate}=require('../utils/discoveries');
-const {presentCompletions}=require('../utils/discoveryDelivery');
+const {recycleForDate,presentCompletions}=require('../utils/discoveryDelivery');
 test('unused coherent sets carry forward after admin-only play; ordinary answers advance once next day, with immutable canonical identity',async()=>{
  const db=await PGlite.create({parsers:{[types.DATE]:v=>v}});try{
  await db.exec(`create schema auth;create role anon;create role authenticated;create role service_role bypassrls;create table auth.users(id uuid,email text,raw_user_meta_data jsonb default '{}');create table user_profiles(user_id uuid,role text);create table admin_emails(email text);create table discovery_runtime_settings(singleton boolean,internal_user_ids uuid[] default '{}');create table discoveries(id uuid primary key,withdrawn boolean default false);create table discovery_daily_sets(publication_date date primary key);create table discovery_daily_set_items(publication_date date,position int,discovery_id uuid,revision int);create table discovery_metrics(event text,discovery_id uuid);create table discovery_completions(user_id uuid,discovery_id uuid,mode text);grant usage on schema public to service_role;`);
@@ -24,4 +24,13 @@ test('unused coherent sets carry forward after admin-only play; ordinary answers
  const canonical={discovery_id:ids[0],puzzle_date:start,local_date:start};const fake={from(){return{select(){return this;},in(){return Promise.resolve({data:[{publication_date:next,discovery_id:ids[0],source_publication_date:start}],error:null});}}}};
  const displayed=await presentCompletions(fake,[canonical],next);assert.equal(displayed[0].puzzle_date,next);assert.equal(displayed[0].local_date,start);assert.equal(canonical.puzzle_date,start,'no stored completion or credit is rewritten');
  }finally{await db.close();}
+});
+
+test('a temporary carry-forward expires after its last presentation date',()=>{
+ const runtime={recycle_unplayed_sets:true};
+ assert.equal(recycleForDate(runtime,'2026-12-16','2026-12-16'),true);
+ assert.equal(recycleForDate(runtime,'2026-12-17','2026-12-16'),false);
+ assert.equal(recycleForDate(runtime,'2026-12-17',''),true);
+ assert.equal(recycleForDate(runtime,'2026-12-17','2026-12-99'),false);
+ assert.equal(recycleForDate({recycle_unplayed_sets:false},'2026-12-16','2026-12-16'),false);
 });

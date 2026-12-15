@@ -1,4 +1,7 @@
-const {localDate}=require('./discoveries');
+const {date,localDate}=require('./discoveries');
+function recycleForDate(runtime,day,through=process.env.DISCOVERY_RECYCLE_THROUGH){
+ return Boolean(runtime?.recycle_unplayed_sets && (!through || (date(through) && day<=through)));
+}
 async function completionDate(db,userId,timeZone){
  if(timeZone)return localDate(new Date(),String(timeZone));
  const r=await db.from('user_profiles').select('notification_time_zone').eq('user_id',userId).maybeSingle();
@@ -30,4 +33,4 @@ async function presentCompletions(db,rows,today){
   return {...row,original_puzzle_date:original,daily_play_date:participationDate(row,deliveries),...(active.has(row.discovery_id)&&original===active.get(row.discovery_id)?{puzzle_date:today}:{})};
  });
 }
-module.exports={presentCompletions,completionDate,deliveryHistory,participationDate};
+module.exports={recycleForDate,presentCompletions,completionDate,deliveryHistory,participationDate};

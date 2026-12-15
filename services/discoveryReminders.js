@@ -1,7 +1,7 @@
 const {createHash}=require('node:crypto');
 const {cohort,shiftDate}=require('../utils/discoveries');
 const {DAY_MS}=require('../utils/notificationCalendarRules');
-const {deliveryHistory,participationDate}=require('../utils/discoveryDelivery');
+const {recycleForDate,deliveryHistory,participationDate}=require('../utils/discoveryDelivery');
 const {participationDays}=require('../utils/triviaParticipation');
 const fingerprint=token=>createHash('sha256').update(token).digest('hex');
 function supportsNativeDiscovery(profile) {
@@ -25,7 +25,10 @@ async function loadDiscoveryReminderContext(db,now,userIds,recipientDates){
  let schedule=rows.data||[];
  if(setting.data.recycle_unplayed_sets){
   const delivered=[];
-  for(const day of dates){const r=await db.rpc('discovery_delivery_set',{p_date:day});if(r.error)throw r.error;delivered.push(...(r.data||[]));}
+  for(const day of dates){
+   if(!recycleForDate(setting.data,day)){delivered.push(...schedule.filter(row=>row.publication_date===day));continue;}
+   const r=await db.rpc('discovery_delivery_set',{p_date:day});if(r.error)throw r.error;delivered.push(...(r.data||[]));
+  }
   schedule=delivered;
  }
  const ids=[...new Set(schedule.map(row=>row.discovery_id))];
