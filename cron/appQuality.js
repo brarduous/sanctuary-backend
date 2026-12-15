@@ -17,11 +17,12 @@ if (require.main === module) {
         key,
         skipped,
         releaseGate: report?.releaseGate,
+        cronRequiresAttention: report?.cronRequiresAttention,
         checks: report?.checks,
         areas: report?.areas,
         content
       }));
-      if (report?.releaseGate === 'needs_attention') process.exitCode = 1;
+      if (report?.cronRequiresAttention ?? (report?.releaseGate === 'needs_attention')) process.exitCode = 1;
     })
     .catch(error => {
       console.error('[App Quality]', error.message);
