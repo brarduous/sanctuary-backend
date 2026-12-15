@@ -1,5 +1,6 @@
 const {summarizeFeedback}=require('./readerFeedback');
 const {localDate}=require('../utils/discoveries');
+const {publicTriviaStatus}=require('../utils/discoveryDelivery');
 const HOUR=3600000;
 const read=async q=>{const result=await q;if(result.error)throw result.error;return result.data || [];};
 const missing=reason=>({status:'unmeasured',score:null,reason});
@@ -38,18 +39,8 @@ async function operationalReport({db,now=new Date(),fetcher=fetch,baseUrl=proces
  }
  const triviaDate=localDate(now,'America/New_York');
  if(trivia){
-  const {enabled,items}=trivia.data || {};
-  const complete=Array.isArray(items) && items.length===3 &&
-   new Set(items.map(item=>item?.id).filter(Boolean)).size===3 &&
-   items.every(item=>item.publicationDate===triviaDate) &&
-   [1,2,3].every(position=>items.some(item=>item.setPosition===position));
-  const sourceDate=complete && items[0].sourcePublicationDate;
-  const fallback=typeof sourceDate==='string' && /^\d{4}-\d{2}-\d{2}$/.test(sourceDate) &&
-   sourceDate<triviaDate && items.every(item=>item.sourcePublicationDate===sourceDate);
-  report.checks.public_trivia=enabled ? {
-   status:complete?'pass':'fail',visibleItems:Array.isArray(items)?items.length:0,
-   probeDurationMs:trivia.durationMs,...(fallback?{reviewedFallback:true,sourceDate}:{})
-  }:{status:'disabled',reason:'Public rollout disabled; no availability claim.'};
+  const status=publicTriviaStatus(trivia.data,triviaDate);
+  report.checks.public_trivia=status.status==='disabled'?status:{...status,probeDurationMs:trivia.durationMs};
  }
  const generalPublic=value(8,'public_devotional');
  report.checks.public_devotional=generalPublic?{status:Array.isArray(generalPublic.data)&&generalPublic.data.some(row=>row.date===today)?'pass':'fail',probeDurationMs:generalPublic.durationMs}:report.checks.public_devotional||missing('Anonymous devotional API probe is not configured.');
