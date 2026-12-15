@@ -11,6 +11,17 @@ function freshness(timestamp,now,{warnHours=24,failHours=36}={}){
 }
 function percentile(values,p){if(!values.length)return null;const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.max(0,Math.ceil(p*sorted.length)-1)];}
 async function probeJson(url,fetcher=fetch,headers={}){const started=Date.now();const response=await fetcher(url,{signal:AbortSignal.timeout(15000),headers:{Accept:'application/json',...headers}});if(!response.ok)throw Error(`Public endpoint returned ${response.status}`);return{data:await response.json(),durationMs:Date.now()-started};}
+const PERFORMANCE_SAMPLE_SIZE=1000;
+const PERFORMANCE_LOG_ID_WINDOW=10000;
+async function readPerformanceSample(db,since){
+ const latest=await db.from('system_logs').select('id').order('id',{ascending:false}).limit(1).maybeSingle();
+ if(latest.error)throw latest.error;
+ if(!latest.data)return {rows:[],populationCapped:false};
+ const firstId=Math.max(1,Number(latest.data.id)-PERFORMANCE_LOG_ID_WINDOW+1);
+ const rows=await read(db.from('system_logs').select('level,duration_ms,details').gte('id',firstId)
+  .eq('source','backend').gte('created_at',since).order('created_at',{ascending:false}).limit(PERFORMANCE_SAMPLE_SIZE));
+ return {rows,populationCapped:firstId>1 || rows.length===PERFORMANCE_SAMPLE_SIZE};
+}
 async function operationalReport({db,now=new Date(),fetcher=fetch,baseUrl=process.env.QUALITY_API_BASE_URL || 'https://api.sanctuaryapp.us',anonKey=process.env.SUPABASE_ANON_KEY,supabaseUrl=process.env.SUPABASE_URL}={}){
  const since=new Date(+now-24*HOUR).toISOString(),today=now.toISOString().slice(0,10);
  const inputs=await Promise.allSettled([
@@ -19,7 +30,7 @@ async function operationalReport({db,now=new Date(),fetcher=fetch,baseUrl=proces
   probeJson(`${baseUrl}/api/v1/discoveries/bundle?dailySet=1&timeZone=America%2FNew_York`,fetcher),
   read(db.from('reader_content_feedback').select('user_id,content_type,rating,practice_feasible,issue_tags,channel').gte('updated_at',new Date(+now-7*24*HOUR).toISOString()).limit(1000)),
   read(db.from('notification_deliveries').select('status').gte('created_at',since).limit(1000)),
-  read(db.from('system_logs').select('level,action,duration_ms,details').eq('source','backend').gte('created_at',since).order('created_at',{ascending:false}).limit(1000)),
+  readPerformanceSample(db,since),
   read(db.from('app_quality_reports').select('report,status,completed_at,source_commit').eq('kind','release').order('completed_at',{ascending:false}).limit(1)),
   read(db.from('devotional_quality_runs').select('status,completed_at,report').order('week_start',{ascending:false}).limit(1)),
   anonKey&&supabaseUrl?probeJson(`${supabaseUrl}/rest/v1/general_devotionals?select=id,date&date=eq.${today}`,fetcher,{apikey:anonKey,Authorization:`Bearer ${anonKey}`}):Promise.resolve(null),
@@ -57,10 +68,11 @@ async function operationalReport({db,now=new Date(),fetcher=fetch,baseUrl=proces
  report.areas.helpfulness=feedback?{status:feedback.length?'collecting':'unmeasured',score:null,windowDays:7,byContent:summarizeFeedback(feedback),populationCapped:feedback.length===1000,reason:feedback.length?'Reader responses are separate from model estimates.':'No reader responses yet.'}:missing('Feedback measurement unavailable.');
  const deliveries=value(4,'notifications');
  if(deliveries?.length){const sent=deliveries.filter(row=>['accepted','opened','failed'].includes(row.status));report.areas.notifications={status:'measured',attempts:sent.length,accepted:sent.filter(row=>row.status!=='failed').length,failed:sent.filter(row=>row.status==='failed').length,opened:sent.filter(row=>row.status==='opened').length,populationCapped:deliveries.length===1000,limitation:'Provider acceptance is not proof of device delivery; opt-out, quiet-hour and duplicate checks remain separate release gates.'};}else report.areas.notifications=missing('No delivery outcomes in the last 24 hours.');
- const logs=value(5,'performance');
+ const performanceSample=value(5,'performance');
+ const logs=performanceSample?.rows || [];
  const durations=(logs||[]).map(row=>Number(row.duration_ms)).filter(n=>Number.isFinite(n)&&n>0);
  const tokens=(logs||[]).filter(row=>Number.isFinite(Number(row.details?.tokens))&&Number(row.details.tokens)>0);
- report.areas.performance=durations.length?{status:'measured',sampleCount:durations.length,p50ServerDurationMs:percentile(durations,.5),p95ServerDurationMs:percentile(durations,.95),errorRecords:(logs||[]).filter(row=>row.level==='error').length,populationCapped:logs.length===1000,limitation:'Mixed server-operation durations; not crash-free sessions, screen loading time or a user error rate.'}:missing('No timed backend operations recorded.');
+ report.areas.performance=durations.length?{status:'measured',sampleCount:durations.length,p50ServerDurationMs:percentile(durations,.5),p95ServerDurationMs:percentile(durations,.95),errorRecords:(logs||[]).filter(row=>row.level==='error').length,populationCapped:performanceSample.populationCapped,limitation:'Backend operation durations sampled from up to 10,000 recent log IDs and limited to 1,000 rows in the past 24 hours.'}:missing('No timed backend operations recorded.');
  report.areas.cost={status:tokens.length?'partially_measured':'unmeasured',reportedTokens:tokens.reduce((sum,row)=>sum+Number(row.details.tokens),0),operationsWithTokenCounts:tokens.length,dollars:null,reason:'No complete input/output token pricing ledger; dollar costs are not inferred from incomplete totals.'};
  const release=value(6,'release_evidence')?.[0];
  report.areas.privacy=release&&+now-Date.parse(release.completed_at)<7*24*HOUR?{status:release.status==='completed'?'partially_verified':'fail',evidence:release.report,sourceCommit:release.source_commit,verifiedAt:release.completed_at,scope:'Only the recorded ownership and tenant tests; not a complete security certification.'}:missing('Awaiting dated two-account production evidence.');
