@@ -17,7 +17,7 @@ test('real reader responses remain separate from model scores and small cohorts 
 test('operations measure public delivery and keep unavailable audience, device and billing evidence unmeasured',async()=>{
  const db=createDatabase();db.tables.general_devotionals=Array.from({length:7},(_,i)=>({date:new Date(+now+i*86400000).toISOString().slice(0,10)}));db.tables.discovery_daily_sets=db.tables.general_devotionals.map(row=>({publication_date:row.date}));db.tables.discovery_daily_jobs=[];db.tables.notification_deliveries=[];db.tables.system_logs=[];db.tables.app_quality_reports=[];db.tables.devotional_quality_runs=[];
  const requested=[];
- const fetcher=async url=>{requested.push(url);return {ok:true,json:async()=>url.includes('discoveries')?{enabled:true,items:[{id:1},{id:2},{id:3}]}:[{created_at:now.toISOString()}]};};
+ const fetcher=async url=>{requested.push(url);return {ok:true,json:async()=>url.includes('discoveries')?{enabled:true,items:[1,2,3].map(id=>({id,setPosition:id,publicationDate:'2026-11-02'}))}:[{created_at:now.toISOString()}]};};
  const report=await operationalReport({db,now,fetcher});assert.equal(report.areas.delivery.status,'pass');assert.equal(report.areas.helpfulness.status,'unmeasured');assert.equal(report.areas.subscriptions.status,'unmeasured');assert.equal(report.areas.usability.status,'unmeasured');assert.equal(report.overallGrade,null);
  assert.equal(requested.some(url=>url.includes('scriptural-outlooks')),false);
  const stale=await operationalReport({db,now,fetcher:async url=>url.includes('daily-news-synopses')?{ok:true,json:async()=>[{created_at:'2026-09-24T00:00:00Z'}]}:fetcher(url)});assert.equal(stale.areas.delivery.status,'fail');assert.equal(stale.releaseGate,'needs_attention');
@@ -25,7 +25,20 @@ test('operations measure public delivery and keep unavailable audience, device a
  const missingTrivia=await operationalReport({db,now,fetcher});
  assert.equal(missingTrivia.checks.trivia_runway.status,'fail');
  assert.equal(missingTrivia.releaseGate,'needs_attention');
- db.fail('general_devotionals');const failure=await operationalReport({db,now,fetcher});assert.equal(failure.checks.devotional_runway.status,'fail');
+ assert.equal(missingTrivia.cronRequiresAttention,true);
+ const fallback=async url=>url.includes('discoveries')?{
+  ok:true,json:async()=>({enabled:true,items:[1,2,3].map(id=>({id,setPosition:id,publicationDate:'2026-11-02',sourcePublicationDate:'2026-11-01'}))})
+ }:fetcher(url);
+ const degraded=await operationalReport({db,now,fetcher:fallback});
+ assert.equal(degraded.checks.public_trivia.reviewedFallback,true);
+ assert.equal(degraded.checks.trivia_runway.status,'warn');
+ assert.deepEqual(degraded.checks.trivia_runway.missingDates,['2026-11-02']);
+ assert.equal(degraded.releaseGate,'needs_attention');
+ assert.equal(degraded.cronRequiresAttention,false);
+ db.fail('general_devotionals');
+ const unrelatedFailure=await operationalReport({db,now,fetcher:fallback});
+ assert.equal(unrelatedFailure.cronRequiresAttention,true);
+ assert.equal(unrelatedFailure.checks.devotional_runway.status,'fail');
 });
 test('feedback storage validates ratings, enforces unique votes, protects direct access, claims jobs once and rolls back',async()=>{
  const db=await PGlite.create();try{
