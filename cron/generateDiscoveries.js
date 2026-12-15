@@ -17,8 +17,9 @@ async function generateDiscoveries() {
     resolveModel('discovery_writer'), resolveModel('discovery_verifier'), resolveModel('discovery_adversarial'),
   ]);
   if (verifier === adversarial) throw new Error('Discovery requires two distinct verification models.');
-  const models = createDiscoveryModels({ ...config, generatorModel, reviewModels: [verifier, adversarial] });
-  const dailySets=await require('../utils/discoveryDailySets').ensureDailySets({db,models,config});
+  const resolvedConfig={ ...config, generatorModel, reviewModels: [verifier, adversarial] };
+  const models = createDiscoveryModels(resolvedConfig);
+  const dailySets=await require('../utils/discoveryDailySets').ensureDailySets({db,models,config:resolvedConfig});
   return {generated:dailySets.published>0,dailySets,status:dailySets.status};
 }
 if(require.main===module) {

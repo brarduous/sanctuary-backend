@@ -167,6 +167,10 @@ test('a crashed third attempt remains exhausted and disabling auto-approval is r
   assert.equal((await h.client.rpc('discovery_daily_claim',{p_date:today,p_plan:plan(today),p_run:run})).data,null);
   assert.equal((await h.db.query('select status from discovery_daily_jobs')).rows[0].status,'exhausted');
   assert.equal((await h.db.query('select * from discovery_daily_attempts')).rows.length,3);
+  const exhausted=await ensureDailySets({db:h.client,models:{},config,runwayDays:1});
+  assert.equal(exhausted.generated,false);
+  assert.deepEqual(exhausted.status.exhaustedDates,[today]);
+  assert.equal((await h.db.query('select * from discovery_generation_runs')).rows.length,2);
  }finally{await h.close();}
 });
 
