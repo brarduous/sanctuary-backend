@@ -23,9 +23,9 @@ async function operationalReport({db,now=new Date(),fetcher=fetch,baseUrl=proces
   read(db.from('app_quality_reports').select('report,status,completed_at,source_commit').eq('kind','release').order('completed_at',{ascending:false}).limit(1)),
   read(db.from('devotional_quality_runs').select('status,completed_at,report').order('week_start',{ascending:false}).limit(1)),
   anonKey&&supabaseUrl?probeJson(`${supabaseUrl}/rest/v1/general_devotionals?select=id,date&date=eq.${today}`,fetcher,{apikey:anonKey,Authorization:`Bearer ${anonKey}`}):Promise.resolve(null),
-  require('../utils/discoveryDailySets').dailySetStatus(db,{now,runwayDays:7}),
+  require('../utils/discoveryDailySets').dailySetStatus(db,{now,runwayDays:7,timeZone:'America/New_York'}),
  ]);
- const report={version:'app-quality-v1',at:now.toISOString(),publicationDatePolicy:'UTC curriculum dates; trivia probe uses America/New_York',areas:{},checks:{},limitations:[]};
+ const report={version:'app-quality-v1',at:now.toISOString(),publicationDatePolicy:'UTC devotional dates; Trivia delivery and runway use America/New_York',areas:{},checks:{},limitations:[]};
  const value=(index,name)=>{const result=inputs[index];if(result.status==='rejected'){report.checks[name]={status:'fail',reason:'Measurement unavailable; inspect the private service logs.'};return null;}return result.value;};
  const general=value(0,'devotional_runway'),brief=value(1,'public_brief'),trivia=value(2,'public_trivia');
  if(general){const dates=new Set(general.map(row=>row.date));let contiguousDays=0;while(contiguousDays<35&&dates.has(new Date(Date.parse(today)+contiguousDays*24*HOUR).toISOString().slice(0,10)))contiguousDays++;report.checks.devotional_runway={status:contiguousDays===0?'fail':contiguousDays<7?'warn':'pass',contiguousDays,minimumDays:7};}

@@ -48,14 +48,18 @@ const SOURCES={
   ['Acts 9:1-19','Name Saul’s Damascus encounter; connect the road, the light and Ananias’s help with clear context. No minor street-name recall.'],
  ]
 };
-function buildDailySetPlan(date,corpus=loadCorpus()) {
+const chapterOf=reference=>reference.replace(/:\d.*$/,'');
+function buildDailySetPlan(date,corpus=loadCorpus(),weekContext=[]) {
  const n=Math.floor(Date.parse(date+'T12:00:00Z')/86400000);
  const usedChapters=new Set();
+ const recentChapters=new Set(weekContext.map(row=>row.content?.scriptureReference).filter(Boolean).map(chapterOf));
  const slots=Object.entries(SOURCES).map(([targetDifficulty,pool],index)=>{
-  const candidates=[0,4,8,...Array.from({length:pool.length},(_,i)=>i)],sourceOptions=[];
-  for(const offset of candidates){
-   const [reference,angle]=pool[((n+offset)%pool.length+pool.length)%pool.length];
-   const chapter=reference.replace(/:\d.*$/,'');
+  const offsets=[...new Set([0,4,8,...Array.from({length:pool.length},(_,i)=>i)])];
+  const candidates=offsets.map(offset=>pool[((n+offset)%pool.length+pool.length)%pool.length]);
+  candidates.sort(([left],[right])=>Number(recentChapters.has(chapterOf(left)))-Number(recentChapters.has(chapterOf(right))));
+  const sourceOptions=[];
+  for(const [reference,angle] of candidates){
+   const chapter=chapterOf(reference);
    if(usedChapters.has(chapter))continue;
    const evidence=scriptureEvidence(reference,corpus);usedChapters.add(chapter);
    sourceOptions.push({sourceReference:evidence.source.locator,sourceSha256:evidence.sourceSha256,angle});

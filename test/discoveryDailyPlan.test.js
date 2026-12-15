@@ -11,3 +11,13 @@ test('scheduled plans freeze nine distinct chapter options and remain determinis
   assert.ok(sources.every(s=>s.sourceSha256.length===64));
  }
 });
+
+test('new plans prioritize chapters absent from the published week',()=>{
+ const date='2026-12-23',original=buildDailySetPlan(date);
+ const recent=original.slots[0].sourceOptions.map(({sourceReference})=>({content:{scriptureReference:sourceReference}}));
+ const revised=buildDailySetPlan(date,undefined,recent);
+ const chapters=plan=>plan.slots.flatMap(slot=>slot.sourceOptions.map(option=>option.sourceReference.replace(/:\d.*$/,'')));
+ assert.ok(revised.slots[0].sourceOptions.every(option=>!recent.some(row=>row.content.scriptureReference===option.sourceReference)));
+ assert.equal(new Set(chapters(revised)).size,9);
+ assert.deepEqual(revised,buildDailySetPlan(date,undefined,recent));
+});
