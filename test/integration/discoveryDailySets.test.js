@@ -298,3 +298,32 @@ test('reviewed future replacement is atomic, preserves originals, checks context
   assert.ok((await h.client.rpc('discovery_replace_prepared_audience_set',{...args,p_date:localDate(new Date(),'America/New_York')})).error);
  }finally{await h.close();}
 });
+
+test('prepared recovery preserves the failed epoch and publishes the exact preflighted set',async()=>{
+ const h=await createHarness({curriculum:true,dailySets:true});
+ try{
+  const rejected=adapter(h);
+  rejected.review=async()=>[];
+  const original=await run(h,rejected);
+  assert.equal(original.exhausted,1);
+  const verifications=refs.map((ref,index)=>{
+   const evidence=scriptureEvidence(ref),content=contentFor(evidence);
+   return assessCandidate(content,evidence,reviewed(content,evidence,levels[index]),{dailySet:true,targetDifficulty:levels[index]});
+  });
+  const items=refs.map((ref,index)=>({...contentFor(scriptureEvidence(ref)),difficulty:verifications[index].difficulty}));
+  const reviews=pair(items),runId=randomUUID();
+  const summary={kind:'general-audience-replacement-v1',prepared:true,sets:[{date:today,plan:plan(today),items,verifications,reviews,approved:true}]};
+  await h.db.query("insert into discovery_generation_runs(id,policy_version,corpus_version,corpus_sha256,models,status,summary) values($1,'test',$2,$3,'{}','completed',$4)",[runId,corpus.version,corpus.sha256,summary]);
+  const {publishPrepared}=require('../../scripts/discoveries/publishPreparedDailySet');
+  const options={db:h.client,runId,date:today,operator:'test operator',reason:'An independently reviewed replacement manuscript for this isolated test.'};
+  reviews[0].weekContext=[{date:'stale'}];
+  await h.db.query('update discovery_generation_runs set summary=$1 where id=$2',[summary,runId]);
+  await assert.rejects(publishPrepared(options),/current neighbors/);
+  assert.equal((await h.db.query('select epoch from discovery_daily_jobs')).rows[0].epoch,0);
+  reviews[0].weekContext=[];
+  await h.db.query('update discovery_generation_runs set summary=$1 where id=$2',[summary,runId]);
+  assert.equal((await publishPrepared(options)).published,1);
+  assert.equal((await h.db.query("select count(*)::int as n from discovery_daily_attempts where epoch=0 and status='rejected'")).rows[0].n,3);
+  assert.deepEqual((await h.db.query('select r.content from discovery_daily_set_items i join discovery_revisions r using(discovery_id,revision) order by i.position')).rows.map(row=>row.content),items);
+ }finally{await h.close();}
+});
