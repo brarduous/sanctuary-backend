@@ -4,7 +4,7 @@ const { createHash,createHmac } = require('node:crypto');
 const supabase = require('../config/supabase');
 const auth = require('../middleware/auth');
 const optionalAuth = require('../middleware/optionalAuth');
-const {presentCompletions,completionDate}=require('../utils/discoveryDelivery');
+const {recycleForDate,presentCompletions,completionDate}=require('../utils/discoveryDelivery');
 const requireAdmin = require('../middleware/adminAuth');
 const { UUID, invalid, date, validateContent, validateReview, validateCompletion, publicDiscovery, localDate, shiftDate, cohort } = require('../utils/discoveries');
 const router = express.Router();
@@ -90,8 +90,9 @@ router.get('/bundle', readLimiter, optionalAuth, async (req, res, next) => {
     let evergreen = [];
     let withdrawnIds = [];
     const dailySet=req.query.dailySet==='1';
-    if (enabled && (dailySet || runtime.recycle_unplayed_sets)) {
-      const [daily,withdrawn]=await Promise.all([dailySetRows(today,requestedDate,runtime.recycle_unplayed_sets),supabase.from('discoveries').select('id').eq('withdrawn',true).limit(1000)]);
+    const recycle=recycleForDate(runtime,requestedDate || today);
+    if (enabled && (dailySet || recycle)) {
+      const [daily,withdrawn]=await Promise.all([dailySetRows(today,requestedDate,recycle),supabase.from('discoveries').select('id').eq('withdrawn',true).limit(1000)]);
       items=dailySet ? daily:daily.slice(0,1).map(legacyProjection);withdrawnIds=unwrap(withdrawn).map(row=>row.id);
     } else if (enabled) {
       const [scheduled, fallback, withdrawn] = await Promise.all([
@@ -147,11 +148,12 @@ router.post('/metrics', metricLimiter,optionalAuth, async (req,res,next) => {
     if(setDate&&!scheduled.some(row=>row.publication_date===setDate))invalid('Daily set is not released.');
     if (scheduled.length) {
       const runtime=await settings();
-      const internal=req.user&&runtime.recycle_unplayed_sets ? unwrap(await supabase.rpc('discovery_is_internal',{p_user:req.user.id})):false;
+      const recycle=recycleForDate(runtime,setDate || scheduled[0].publication_date);
+      const internal=req.user&&recycle ? unwrap(await supabase.rpc('discovery_is_internal',{p_user:req.user.id})):false;
       const identity=req.user?.id?`account:${req.user.id}`:installationId?`installation:${installationId}`:null;
       const playerKey=identity&&process.env.DISCOVERY_METRICS_SALT?createHmac('sha256',process.env.DISCOVERY_METRICS_SALT).update(identity).digest('hex'):null;
       const context={entry_source:entrySource||null,session_id:sessionId||null,set_date:setDate||null,player_key:playerKey};
-      const audience=runtime.recycle_unplayed_sets ? {audience_eligible:event==='answer_committed'&&!internal}:{};
+      const audience=recycle ? {audience_eligible:event==='answer_committed'&&!internal}:{};
       unwrap(await supabase.from('discovery_metrics').upsert({event_id:eventId,discovery_id:discoveryId,event,platform,...context,...audience},{onConflict:'event_id',ignoreDuplicates:true}));
     }
     res.sendStatus(204);
