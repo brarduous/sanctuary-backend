@@ -55,8 +55,14 @@ async function prepare({db,models,from='2026-11-04',days=2,config=configFromEnv(
     if(items.length!==slot.position)throw Error(`Question ${date}/${slot.position} exhausted; prior rejections retained.`);
    }
    const liveContext=unwrap(await db.rpc('discovery_daily_week_context',{p_date:date}));
-   const preparedDates=new Set(report.sets.map(s=>s.date));
-   const weekContext=[...liveContext.filter(r=>!preparedDates.has(r.date)),...report.sets.flatMap(s=>s.items.map((content,i)=>({date:s.date,position:i+1,content})))].sort((a,b)=>a.date.localeCompare(b.date)||a.position-b.position);
+   // Match the publication RPC: the candidate day is supplied separately.
+   // Earlier prepared days will be neighbors when the batch is published in order.
+   const preparedNeighbors=report.sets.filter(set=>set.date!==date && set.date>=shiftDate(date,-6) && set.date<=shiftDate(date,6));
+   const preparedDates=new Set(preparedNeighbors.map(set=>set.date));
+   const weekContext=[
+    ...liveContext.filter(row=>!preparedDates.has(row.date)),
+    ...preparedNeighbors.flatMap(set=>set.items.map((content,index)=>({date:set.date,position:index+1,content})))
+   ].sort((a,b)=>a.date.localeCompare(b.date)||a.position-b.position);
    const reviews=await models.reviewSet(items,{weekContext});report.totalTokens+=reviews.reduce((n,r)=>n+(r.usage?.totalTokens||0),0);
    const approved=reviews.length===2&&reviews.every(r=>r.approved===true&&r.issues.length===0);
    report.sets.push({date,plan,items,verifications,reviews,approved});await save();
