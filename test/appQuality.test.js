@@ -35,6 +35,11 @@ test('operations measure public delivery and keep unavailable audience, device a
  assert.deepEqual(degraded.checks.trivia_runway.missingDates,['2026-11-02']);
  assert.equal(degraded.releaseGate,'needs_attention');
  assert.equal(degraded.cronRequiresAttention,false);
+ db.tables.general_devotionals.push({date:'2026-11-09'});
+ const overnight=await operationalReport({db,now:new Date('2026-11-03T02:00:00Z'),fetcher:fallback});
+ assert.deepEqual(overnight.checks.trivia_runway.missingDates,['2026-11-02']);
+ assert.equal(overnight.checks.public_trivia.reviewedFallback,true);
+ assert.equal(overnight.cronRequiresAttention,false);
  db.fail('general_devotionals');
  const unrelatedFailure=await operationalReport({db,now,fetcher:fallback});
  assert.equal(unrelatedFailure.cronRequiresAttention,true);

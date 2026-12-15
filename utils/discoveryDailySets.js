@@ -6,8 +6,8 @@ const {configFromEnv,safeFailure}=require('./discoveryCurriculum');
 const {buildDailySetPlan}=require('./discoveryDailyPlan');
 const {buildResearchPacket}=require('./triviaReferences');
 const unwrap=result=>{if(result.error)throw result.error;return result.data;};
-async function dailySetStatus(db,{now=new Date(),runwayDays=7}={}) {
- const today=localDate(now),through=shiftDate(today,runwayDays-1);
+async function dailySetStatus(db,{now=new Date(),runwayDays=7,timeZone='UTC'}={}) {
+ const today=localDate(now,timeZone),through=shiftDate(today,runwayDays-1);
  const [sets,jobs]=await Promise.all([db.from('discovery_daily_sets').select('publication_date').gte('publication_date',today).lte('publication_date',through),db.from('discovery_daily_jobs').select('publication_date,status').gte('publication_date',today).lte('publication_date',through)]);
  const dates=new Set(unwrap(sets).map(row=>row.publication_date));
  return {today,through,missingDates:Array.from({length:runwayDays},(_,i)=>shiftDate(today,i)).filter(date=>!dates.has(date)),exhaustedDates:unwrap(jobs).filter(row=>row.status==='exhausted').map(row=>row.publication_date),published:dates.size};
@@ -25,7 +25,8 @@ async function ensureDailySets({db,models,config=configFromEnv(),now=new Date(),
  try {
   for(const date of pendingDates) {
    if(summary.totalTokens>=config.maxTokensPerRun)break;
-   const proposed=planForDate(date,corpus);
+   const plannedNeighbors=unwrap(await db.rpc('discovery_daily_week_context',{p_date:date}));
+   const proposed=planForDate(date,corpus,plannedNeighbors);
    const job=unwrap(await db.rpc('discovery_daily_claim',{p_date:date,p_plan:proposed,p_run:runId}));
    if(!job)continue;
    const plan=job.plan;

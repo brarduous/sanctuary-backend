@@ -20,7 +20,10 @@ async function prepare({db,models,from='2026-11-04',days=2,config=configFromEnv(
  let recent=unwrap(await db.from('discovery_revisions').select('content').order('created_at',{ascending:false}).limit(1000)).map(r=>r.content);
  try{
   for(let day=0;day<days;day++){
-   const date=shiftDate(from,day),plan=buildDailySetPlan(date),items=[],verifications=[];
+   const date=shiftDate(from,day),items=[],verifications=[];
+   const publishedNeighbors=unwrap(await db.rpc('discovery_daily_week_context',{p_date:date}));
+   const preparedQuestions=report.sets.flatMap(set=>set.items.map(content=>({content})));
+   const plan=buildDailySetPlan(date,corpus,[...publishedNeighbors,...preparedQuestions]);
    for(const slot of plan.slots){
     // Reuse saved raw assessments under the finalized audience bands. Do not
     // re-run a rejected manuscript hoping for a favorable model verdict.
