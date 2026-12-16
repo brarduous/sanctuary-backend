@@ -29,11 +29,12 @@ function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens,e
      const filters={};
      const query={
        eq(key,value){filters[key]=value;return query;},
+       like(key,value){filters.prefix=value.slice(0,-1);return query;},
        select(){return query;},
        async maybeSingle(){
          assert.equal(filters.edition_date,new Date().toISOString().slice(0,10));
          assert.equal(filters.status,'failed');
-         const eligible=filters.error===undefined?filters.tokens===existingTokens:filters.error===existingError;
+         const eligible=filters.prefix?existingError?.startsWith(filters.prefix):filters.error===undefined?filters.tokens===existingTokens:filters.error===existingError;
          return {data:filters.status===existingStatus && eligible ? {tokens:existingTokens} : null};
        }
      };
@@ -76,6 +77,14 @@ test('explicit reference recovery preserves prior spend and only reclaims the or
  const blocked=pipeline({...options,existingError:'Reference recovery failed: invalid reference'});
  assert.equal((await blocked.run({retryInvalidReference:true})).skipped,true);
  assert.equal(blocked.calls.length,0);
+});
+test('assessment recovery reclaims only the previous reference recovery review failure',async()=>{
+ const options={duplicate:true,existingStatus:'failed',existingTokens:220};
+ const allowed=pipeline({...options,existingError:'Reference recovery failed: Daily brief failed quality review: refine assessment'});
+ await allowed.run({retryAssessmentReview:true});
+ assert.ok(allowed.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===340));
+ const blocked=pipeline({...options,existingError:'Assessment review recovery failed: Daily brief failed quality review: refine assessment'});
+ assert.equal((await blocked.run({retryAssessmentReview:true})).skipped,true);
 });
 test('daily generation makes one capped draft and one capped review',async()=>{
  const p=pipeline();await p.run();assert.equal(p.calls.length,2);assert.equal(p.calls[0].max_completion_tokens,6000);assert.equal(p.calls[1].maxTokens,2000);
