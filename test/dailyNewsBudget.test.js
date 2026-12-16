@@ -19,7 +19,7 @@ test('daily source input rejects stale, future, duplicate, short and unauthorize
 });
 
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens,finishReason='stop'}={}) {
+function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens,existingError,finishReason='stop'}={}) {
  const calls=[],writes=[];
  const db={from(table){return {
    insert(payload){writes.push({table,payload}); if(table==='news_daily_generation_runs')return {error:duplicate ? {code:'23505'}:null};return {select:async()=>({data:[payload]})};},
@@ -33,8 +33,8 @@ function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens,f
        async maybeSingle(){
          assert.equal(filters.edition_date,new Date().toISOString().slice(0,10));
          assert.equal(filters.status,'failed');
-         assert.equal(filters.tokens,0);
-         return {data:filters.status===existingStatus && filters.tokens===existingTokens ? {} : null};
+         const eligible=filters.error===undefined?filters.tokens===existingTokens:filters.error===existingError;
+         return {data:filters.status===existingStatus && eligible ? {tokens:existingTokens} : null};
        }
      };
      return query;
@@ -68,8 +68,20 @@ test('operator retries only a failed zero-token edition',async()=>{
    assert.equal(blocked.calls.length,0);
  }
 });
+test('explicit reference recovery preserves prior spend and only reclaims the original validation failure',async()=>{
+ const options={duplicate:true,existingStatus:'failed',existingTokens:100};
+ const exact=pipeline({...options,existingError:'Use a focused Scripture reference for the TLDR assessment.'});
+ await exact.run({retryInvalidReference:true});
+ assert.ok(exact.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===220));
+ const blocked=pipeline({...options,existingError:'Reference recovery failed: invalid reference'});
+ assert.equal((await blocked.run({retryInvalidReference:true})).skipped,true);
+ assert.equal(blocked.calls.length,0);
+});
 test('daily generation makes one capped draft and one capped review',async()=>{
  const p=pipeline();await p.run();assert.equal(p.calls.length,2);assert.equal(p.calls[0].max_completion_tokens,6000);assert.equal(p.calls[1].maxTokens,2000);
+ const reference=p.calls[0].response_format.json_schema.schema.properties.stories.items.properties.christianAssessment.properties.scriptureReference;
+ assert.match('Micah 6:8',new RegExp(reference.pattern));
+ assert.doesNotMatch('Micah 6:6-10',new RegExp(reference.pattern));
  assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===120));
 });
 test('an incomplete draft records its usage without reviewing or publishing',async()=>{
