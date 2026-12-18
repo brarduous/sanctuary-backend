@@ -22,3 +22,7 @@ The release is based on current production `origin/main`, preserving the newer r
 Production Supabase PITR was available and a private snapshot of all 940 daily summaries was saved before the migration. An isolated PostgreSQL rehearsal verified repeat application, existing-row retention, uniqueness of daily claims, and denied anonymous access. The additive migration was applied and recorded as version `20261112120000`; all 940 summaries remained. Application rollback retains the additive schema and edition history.
 
 The existing `sanctuary-scriptural-outlook-cron` is suspended. The existing `sanctuary-daily-news-overview` replaces its former three-times-daily schedule with `0 11 * * *`. No additional daily cron service is created. The public news website uses the brief as its homepage; the previous feed lives at `/archive`. Both daily readers and the newsletter share the stored edition.
+
+## Editorial recovery
+
+Each new story uses one publisher report for its facts and attribution. After investigating a standard independent review rejection, an operator can run `node cron/dailyNewsSynopsis.js --retry-review` once for the current UTC edition. The claim requires a failed initial review. A second rejection records a distinct error prefix and preserves cumulative usage. The scheduler never supplies this flag.

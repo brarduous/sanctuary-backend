@@ -4,7 +4,7 @@ const { createHash,createHmac } = require('node:crypto');
 const supabase = require('../config/supabase');
 const auth = require('../middleware/auth');
 const optionalAuth = require('../middleware/optionalAuth');
-const {recycleForDate,presentCompletions,completionDate}=require('../utils/discoveryDelivery');
+const {scheduledFallback,recycleForDate,presentCompletions,completionDate}=require('../utils/discoveryDelivery');
 const requireAdmin = require('../middleware/adminAuth');
 const { UUID, invalid, date, validateContent, validateReview, validateCompletion, publicDiscovery, localDate, shiftDate, cohort } = require('../utils/discoveries');
 const router = express.Router();
@@ -65,14 +65,15 @@ async function allowArchive(req,res,requestedDate,today) {
   res.set('Cache-Control','private, no-store').status(403).json({error:{code:'TRIVIA_PRO_REQUIRED',message:'Past Trivia games are included with Sanctuary Pro.'}});
   return false;
 }
-async function dailySetRows(today,requestedDate,recycle=false) {
+async function dailySetRows(today,requestedDate,recycle=false,allowScheduled=false) {
   let delivered;
   if(recycle){
     if(!requestedDate||requestedDate===today)delivered=unwrap(await supabase.rpc('discovery_delivery_set',{p_date:today}));
     else {const r=await supabase.from('discovery_delivery_items').select('publication_date,source_publication_date,discovery_id,revision,position').eq('publication_date',requestedDate).order('position');if(r.error&&!missingSchema(r.error))throw r.error;delivered=r.data?.length ? r.data:null;}
   }
   const scheduled=delivered || unwrap(await supabase.from('discovery_daily_set_items').select('publication_date,discovery_id,revision,position').eq('publication_date',requestedDate || today).order('publication_date').order('position'));
-  const projected=await projectSchedule(scheduled);
+  const rows=!scheduled.length && allowScheduled ? await scheduledFallback(supabase,requestedDate || today):scheduled;
+  const projected=await projectSchedule(rows);
   // A withdrawn/missing question hides its whole set, never silently substitutes
   // another puzzle or changes the Easy → Medium → Hard result order.
   return projected.filter(item=>projected.filter(other=>other.publicationDate===item.publicationDate).length===3);
@@ -92,7 +93,7 @@ router.get('/bundle', readLimiter, optionalAuth, async (req, res, next) => {
     const dailySet=req.query.dailySet==='1';
     const recycle=recycleForDate(runtime,requestedDate || today);
     if (enabled && (dailySet || recycle)) {
-      const [daily,withdrawn]=await Promise.all([dailySetRows(today,requestedDate,recycle),supabase.from('discoveries').select('id').eq('withdrawn',true).limit(1000)]);
+      const [daily,withdrawn]=await Promise.all([dailySetRows(today,requestedDate,recycle,runtime.recycle_unplayed_sets),supabase.from('discoveries').select('id').eq('withdrawn',true).limit(1000)]);
       items=dailySet ? daily:daily.slice(0,1).map(legacyProjection);withdrawnIds=unwrap(withdrawn).map(row=>row.id);
     } else if (enabled) {
       const [scheduled, fallback, withdrawn] = await Promise.all([

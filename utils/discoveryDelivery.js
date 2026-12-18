@@ -17,6 +17,37 @@ function publicTriviaStatus(data,presentationDate){
   ...(fallback?{reviewedFallback:true,sourceDate}:{})
  };
 }
+// A planned delivery is a complete previously published set, never a new publication.
+async function scheduledFallback(db,day) {
+ const read=async query=>{const {data,error}=await query;if(error)throw error;return data;};
+ const rows=await read(db.from('discovery_delivery_items').select('publication_date,source_publication_date,discovery_id,revision,position').eq('publication_date',day));
+ const source=rows[0]?.source_publication_date;
+ if(rows.length!==3 || !date(source) || source>=day ||
+    !rows.every(row=>row.source_publication_date===source) ||
+    ![1,2,3].every(position=>rows.some(row=>row.position===position)))return [];
+ const ids=rows.map(row=>row.discovery_id);
+ if(new Set(ids).size!==3)return [];
+ const [parents,revisions]=await Promise.all([
+  read(db.from('discoveries').select('id,withdrawn,correction_notice').in('id',ids)),
+  read(db.from('discovery_revisions').select('discovery_id,revision').in('discovery_id',ids))
+ ]);
+ return rows.every(row=>parents.some(p=>p.id===row.discovery_id && !p.withdrawn && !p.correction_notice) &&
+  revisions.some(r=>r.discovery_id===row.discovery_id && r.revision===row.revision))
+  ? rows.sort((a,b)=>a.position-b.position):[];
+}
+async function withScheduledFallbacks(db,status){
+ if(!status?.exhaustedDates?.length)return status;
+ const settings=await db.from('discovery_runtime_settings').select('enabled,recycle_unplayed_sets').eq('singleton',true).maybeSingle();
+ if(settings.error)throw settings.error;
+ if(!settings.data?.enabled || !settings.data.recycle_unplayed_sets)return status;
+ const scheduledFallbacks={};
+ for(const day of status.exhaustedDates){
+  if(!status.missingDates.includes(day))continue;
+  const rows=await scheduledFallback(db,day);
+  if(rows.length)scheduledFallbacks[day]=rows[0].source_publication_date;
+ }
+ return {...status,scheduledFallbacks};
+}
 async function completionDate(db,userId,timeZone){
  if(timeZone)return localDate(new Date(),String(timeZone));
  const r=await db.from('user_profiles').select('notification_time_zone').eq('user_id',userId).maybeSingle();
@@ -48,4 +79,4 @@ async function presentCompletions(db,rows,today){
   return {...row,original_puzzle_date:original,daily_play_date:participationDate(row,deliveries),...(active.has(row.discovery_id)&&original===active.get(row.discovery_id)?{puzzle_date:today}:{})};
  });
 }
-module.exports={recycleForDate,publicTriviaStatus,presentCompletions,completionDate,deliveryHistory,participationDate};
+module.exports={scheduledFallback,withScheduledFallbacks,recycleForDate,publicTriviaStatus,presentCompletions,completionDate,deliveryHistory,participationDate};

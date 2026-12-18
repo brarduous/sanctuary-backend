@@ -34,7 +34,7 @@ async function operationalReport({db,now=new Date(),fetcher=fetch,baseUrl=proces
   read(db.from('app_quality_reports').select('report,status,completed_at,source_commit').eq('kind','release').order('completed_at',{ascending:false}).limit(1)),
   read(db.from('devotional_quality_runs').select('status,completed_at,report').order('week_start',{ascending:false}).limit(1)),
   anonKey&&supabaseUrl?probeJson(`${supabaseUrl}/rest/v1/general_devotionals?select=id,date&date=eq.${today}`,fetcher,{apikey:anonKey,Authorization:`Bearer ${anonKey}`}):Promise.resolve(null),
-  require('../utils/discoveryDailySets').dailySetStatus(db,{now,runwayDays:7,timeZone:'America/New_York'}),
+  require('../utils/discoveryDailySets').dailySetStatus(db,{now,runwayDays:7,timeZone:'America/New_York'}).then(status=>require('../utils/discoveryDelivery').withScheduledFallbacks(db,status)),
  ]);
  const report={version:'app-quality-v1',at:now.toISOString(),publicationDatePolicy:'UTC devotional dates; Trivia delivery and runway use America/New_York',areas:{},checks:{},limitations:[]};
  const value=(index,name)=>{const result=inputs[index];if(result.status==='rejected'){report.checks[name]={status:'fail',reason:'Measurement unavailable; inspect the private service logs.'};return null;}return result.value;};
@@ -60,7 +60,7 @@ async function operationalReport({db,now=new Date(),fetcher=fetch,baseUrl=proces
   triviaRunway?.today===triviaDate && triviaRunway.missingDates.includes(triviaDate);
  if(triviaRunway)report.checks.trivia_runway={
   status:!fallbackCoversToday && triviaRunway.missingDates.includes(triviaRunway.today)?'fail':triviaRunway.missingDates.length?'warn':'pass',
-  publishedDays:triviaRunway.published,missingDates:triviaRunway.missingDates,exhaustedDates:triviaRunway.exhaustedDates
+  publishedDays:triviaRunway.published,scheduledFallbacks:triviaRunway.scheduledFallbacks,missingDates:triviaRunway.missingDates,exhaustedDates:triviaRunway.exhaustedDates
  };
  const deliveryChecks=['devotional_runway','trivia_runway','public_devotional','public_brief','public_trivia'].map(key=>report.checks[key]);
  report.areas.delivery={status:deliveryChecks.some(item=>item.status==='fail')?'fail':deliveryChecks.some(item=>item.status==='warn')?'warn':'pass',scope:'Stored devotional continuity plus actual anonymous daily brief and trivia API reads; not a native rendering test.'};
@@ -82,8 +82,11 @@ async function operationalReport({db,now=new Date(),fetcher=fetch,baseUrl=proces
  report.areas.improvement=review?{status:review.status==='failed'?'fail':review.status==='completed'?'measured':'running',completedAt:review.completed_at,editorialGrades:Object.fromEntries(Object.entries(review.report?.lanes||{}).map(([lane,result])=>[lane,result.averages||null])),limitation:'Model editorial estimates, not audience validation.'}:missing('Awaiting the first scheduled weekly editorial report.');
  report.overallGrade=null;
  report.releaseGate=['fail','warn'].includes(report.areas.delivery.status)||report.areas.privacy.status==='fail'?'needs_attention':'no_observed_delivery_failure';
+ const scheduledCoverage=report.checks.public_trivia?.status==='pass' &&
+  report.checks.trivia_runway?.status==='warn' &&
+  triviaRunway.missingDates.every(day=>day>triviaDate && triviaRunway.scheduledFallbacks?.[day]);
  report.cronRequiresAttention=report.releaseGate==='needs_attention' && (
-  !fallbackCoversToday || report.areas.privacy.status==='fail' ||
+  (!fallbackCoversToday && !scheduledCoverage) || report.areas.privacy.status==='fail' ||
   deliveryChecks.some(check=>check!==report.checks.trivia_runway && ['warn','fail'].includes(check.status))
  );
  report.limitations.push('Unknown areas remain unmeasured. Scores are never averaged to hide a failed safety, privacy, billing, or availability check.');

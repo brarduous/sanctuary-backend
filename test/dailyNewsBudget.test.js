@@ -88,6 +88,7 @@ test('assessment recovery reclaims only the previous reference recovery review f
 });
 test('daily generation makes one capped draft and one capped review',async()=>{
  const p=pipeline();await p.run();assert.equal(p.calls.length,2);assert.equal(p.calls[0].max_completion_tokens,6000);assert.equal(p.calls[1].maxTokens,2000);
+ assert.equal(p.calls[0].response_format.json_schema.schema.properties.stories.items.properties.sourceReportIds.maxItems,1);
  const reference=p.calls[0].response_format.json_schema.schema.properties.stories.items.properties.christianAssessment.properties.scriptureReference;
  assert.match('Micah 6:8',new RegExp(reference.pattern));
  assert.doesNotMatch('Micah 6:6-10',new RegExp(reference.pattern));
@@ -125,4 +126,14 @@ test('queued article and brief rewrites are protected without paid model calls',
  const db={rpc:async(name,args)=>name==='content_quality_claim'?{data:jobs.shift()||null}:{data:actions.push(args.p_action)}};
  const result=await runReplacements({db,client:{chat:{completions:{create:async()=>{paid++;throw Error('Unexpected paid call');}}}},scanPending:false,limit:3});
  assert.equal(paid,0);assert.equal(result.protected,2);assert.deepEqual(actions,['protected','protected']);
+});
+test('manual review retry is bounded and accounts for both attempts',async()=>{
+ const options={duplicate:true,existingStatus:'failed',existingTokens:150,existingError:'Daily brief failed quality review: unsupported'};
+ const p=pipeline({...options,accepted:false});
+ await assert.rejects(p.run({retryReview:true}),/Unsupported claim/);
+ const failure=p.writes.find(w=>w.payload.status==='failed').payload;
+ assert.equal(failure.tokens,270);
+ const second=pipeline({...options,existingError:failure.error});
+ assert.equal((await second.run({retryReview:true})).skipped,true);
+ assert.equal(second.calls.length,0);
 });

@@ -30,7 +30,17 @@ test('operations measure public delivery and keep unavailable audience, device a
  assert.equal(report.areas.cost.reportedTokens,40);
  assert.equal(requested.some(url=>url.includes('scriptural-outlooks')),false);
  const stale=await operationalReport({db,now,fetcher:async url=>url.includes('daily-news-synopses')?{ok:true,json:async()=>[{created_at:'2026-09-24T00:00:00Z'}]}:fetcher(url)});assert.equal(stale.areas.delivery.status,'fail');assert.equal(stale.releaseGate,'needs_attention');
- db.tables.discovery_daily_sets=db.tables.discovery_daily_sets.filter(row=>row.publication_date!=='2026-11-02');
+ const week=db.tables.discovery_daily_sets;
+ db.tables.discovery_daily_sets=week.slice(0,2);
+ const future=await operationalReport({db,now,fetcher});
+ assert.equal(future.releaseGate,'needs_attention');
+ assert.equal(future.checks.trivia_runway.status,'warn');
+ assert.equal(future.cronRequiresAttention,true);
+ const futureAndStale=await operationalReport({db,now,fetcher:async url=>url.includes('daily-news-synopses')?{ok:true,json:async()=>[]}:fetcher(url)});
+ assert.equal(futureAndStale.cronRequiresAttention,true);
+ db.tables.discovery_daily_sets=week.slice(0,1);
+ assert.equal((await operationalReport({db,now,fetcher})).cronRequiresAttention,true);
+ db.tables.discovery_daily_sets=week.filter(row=>row.publication_date!=='2026-11-02');
  const missingTrivia=await operationalReport({db,now,fetcher});
  assert.equal(missingTrivia.checks.trivia_runway.status,'fail');
  assert.equal(missingTrivia.releaseGate,'needs_attention');

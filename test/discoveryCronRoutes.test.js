@@ -49,3 +49,24 @@ test('Daily Discovery warns only when bounded exhausted dates have a verified pu
  payload.items.pop();
  assert.equal((await discoveryRunHealth(status,options)).status,'fail');
 });
+
+test('planned deliveries cover only exhausted gaps with three intact released revisions',async()=>{
+ const {withScheduledFallbacks}=require('../utils/discoveryDelivery');
+ const {discoveryRunHealth}=require('../cron/generateDiscoveries');
+ const now=new Date('2026-12-18T12:00:00Z'),day='2026-12-23';
+ const status={today:'2026-12-18',missingDates:[day],exhaustedDates:[day]};
+ const tables={
+  discovery_runtime_settings:{enabled:true,recycle_unplayed_sets:true},
+  discovery_delivery_items:[1,2,3].map(position=>({position,publication_date:day,source_publication_date:'2026-11-05',discovery_id:position,revision:1})),
+  discoveries:[1,2,3].map(id=>({id,withdrawn:false})),
+  discovery_revisions:[1,2,3].map(discovery_id=>({discovery_id,revision:1}))
+ };
+ const db={from(table){return {data:tables[table],select(){return this},eq(){return this},in(){return this},maybeSingle(){return this}}}};
+ const check=async()=> (await discoveryRunHealth(await withScheduledFallbacks(db,status),{now})).status;
+ assert.equal(await check(),'warn');
+ tables.discoveries[1].withdrawn=true;
+ assert.equal(await check(),'fail');
+ tables.discoveries[1].withdrawn=false;
+ tables.discovery_revisions.pop();
+ assert.equal(await check(),'fail');
+});

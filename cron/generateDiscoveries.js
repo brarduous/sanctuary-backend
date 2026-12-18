@@ -20,6 +20,7 @@ async function generateDiscoveries() {
   const resolvedConfig={ ...config, generatorModel, reviewModels: [verifier, adversarial] };
   const models = createDiscoveryModels(resolvedConfig);
   const dailySets=await require('../utils/discoveryDailySets').ensureDailySets({db,models,config:resolvedConfig});
+  dailySets.status=await require('../utils/discoveryDelivery').withScheduledFallbacks(db,dailySets.status);
   return {generated:dailySets.published>0,dailySets,status:dailySets.status};
 }
 async function discoveryRunHealth(status,{now=new Date(),through=process.env.DISCOVERY_RECYCLE_THROUGH,fetcher=fetch,baseUrl=process.env.QUALITY_API_BASE_URL || 'https://api.sanctuaryapp.us'}={}){
@@ -27,8 +28,10 @@ async function discoveryRunHealth(status,{now=new Date(),through=process.env.DIS
   const {date,localDate}=require('../utils/discoveries');
   const presentationDate=localDate(now,'America/New_York');
   const gaps=[...new Set([...status.missingDates,...status.exhaustedDates])];
-  if(!date(through) || status.today!==presentationDate || !status.missingDates.includes(presentationDate) ||
-     gaps.some(day=>day>through || !status.exhaustedDates.includes(day)))return {status:'fail'};
+  const scheduled=day=>status.exhaustedDates.includes(day) && date(status.scheduledFallbacks?.[day]) && status.scheduledFallbacks[day]<day;
+  if(gaps.every(day=>day>presentationDate && scheduled(day)))return {status:'warn',scheduledFallbacks:status.scheduledFallbacks};
+  if((!date(through) && !scheduled(presentationDate)) || status.today!==presentationDate || !status.missingDates.includes(presentationDate) ||
+     gaps.some(day=>!scheduled(day) && (!date(through) || day>through || !status.exhaustedDates.includes(day))))return {status:'fail'};
   try{
     const response=await fetcher(`${baseUrl}/api/v1/discoveries/bundle?dailySet=1&timeZone=America%2FNew_York`,{signal:AbortSignal.timeout(10000)});
     if(response.ok){

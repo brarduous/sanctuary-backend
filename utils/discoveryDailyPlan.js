@@ -1,11 +1,15 @@
 const {scriptureEvidence,loadCorpus}=require('./discoveryScripture');
 const {VERSION:editorialVersion}=require('./discoveryEditorial');
 const {VERSION:writerVersion}=require('./discoveryWriterPolicy');
-const VERSION='discovery-daily-set-plan-v4';
+const VERSION='discovery-daily-set-plan-v5';
 // Plans, not questions or approvals. Distinct images/choices matter more than
 // incidental numbers. Three trusted sources are frozen before each slot starts.
 const SOURCES={
  easy:[
+  ['Mark 6:30-44','Name Jesus feeding the five thousand. Alongside the loaves ask which food he shared. Offer four familiar foods that could accompany bread, like olives, dates, fish and cheese.'],
+  ['Matthew 4:1-4','Name Jesus being tempted after fasting. Ask what the tempter suggested turning stones into. Give four familiar foods, no clue about bread.'],
+  ['Genesis 28:10-15','Name Jacob dreaming of angels. Ask what they climbed, with distinct ways of climbing such as a ladder, a mountain, a tower and a tree.'],
+  ['Exodus 14:19-22','Name Moses stretching out his hand. Ask what divided, without mentioning water. Give four large natural features.'],
   ['Genesis 6:13-22','Name Noah and the flood; ask about the ark, not wood, measurements or numbers.'],
   ['Daniel 6:14-23','Name Daniel in the den; identify the lions, no obscure details.'],
   ['Exodus 3:1-12','Name Moses and the unusual burning plant; ask about the bush, not a place or count.'],
@@ -20,6 +24,10 @@ const SOURCES={
   ['Genesis 3:1-13','Frame the garden story clearly; ask about the speaking serpent, not theology or interpretation.'],
  ],
  moderate:[
+  ['Joshua 6:15-20','Name the march around the city and ask what instruments the priests blew. Use distinct wind instruments and avoid giving away the answer.'],
+  ['Luke 15:3-7','Frame the parable of finding a lost sheep. Ask where the man carries it. Use four believable ways of carrying a sheep.'],
+  ['Daniel 3:19-25','Name the fiery furnace and the surprised king. Ask what the men were doing in the fire. Use four parallel bodily actions.'],
+  ['Mark 1:4-8','Name John baptizing in the wilderness. Ask what he ate with wild honey. Use four foods available outdoors.'],
   ['Exodus 3:1-12','Name Moses and the burning bush. Ask about removing sandals with a helpful clue, not a place name.'],
   ['Matthew 2:1-12','Name the visitors following the star; ask about a familiar gift, never number or obscure titles.'],
   ['Luke 19:1-10','Name Zacchaeus and the crowd; use the familiar climb to see Jesus, not tree species or restitution.'],
@@ -34,6 +42,10 @@ const SOURCES={
   ['John 20:11-18','Name Mary encountering Jesus outside the tomb; use the gardener mistake with helpful context.'],
  ],
  challenging:[
+  ['Genesis 41:1-7','Name Pharaoh dreaming. Link the thin cows swallowing healthy cows to the second dream. Ask what swallowed its own kind this time. Offer four crop images.'],
+  ['Acts 16:25-30','Introduce Paul and Silas in prison. Connect the open doors and the jailer drawing his sword. Ask what he believed had happened. Use parallel plausible fears.'],
+  ['1 Kings 17:1-7','Name Elijah and the dry spell. Connect the brook and his meals. Ask which birds delivered his food. Give four familiar local birds.'],
+  ['Genesis 40:8-13','Introduce Joseph interpreting the cup bearer’s dream. Ask which fruit he squeezed into the cup before handing it to Pharaoh, without mentioning the vine. Use four fruits.'],
   ['1 Samuel 17:23-40','Use familiar David and Goliath context to connect David, the offered armor and his choice. No minor names or counts.'],
   ['Genesis 37:18-36','Use Joseph and his brothers as the named familiar scene; connect the robe and its use as supposed evidence. No trader-name distinctions.'],
   ['Matthew 14:22-33','Name the familiar boat-and-storm scene; connect Peter, walking on the water and his call for help. No expected rescue-outcome quiz.'],
