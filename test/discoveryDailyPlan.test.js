@@ -21,3 +21,10 @@ test('new plans prioritize chapters absent from the published week',()=>{
  assert.equal(new Set(chapters(revised)).size,9);
  assert.deepEqual(revised,buildDailySetPlan(date,undefined,recent));
 });
+
+test('daily reviewers receive the publication threshold and ordinary reviews keep their own rubric',()=>{
+ const {REVIEWER,DAILY_REVIEWER}=require('../utils/discoveryModels');
+ assert.match(DAILY_REVIEWER,/7\/8 with fairChallenge=2/);
+ assert.doesNotMatch(DAILY_REVIEWER,/at least 6\/8/);
+ assert.match(REVIEWER,/at least 6\/8/);
+});

@@ -1,1 +1,1 @@
-module.exports={VERSION:'sanctuary-trivia-writer-v12'};
+module.exports={VERSION:'sanctuary-trivia-writer-v14'};
