@@ -35,7 +35,7 @@ function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens,e
          assert.equal(filters.edition_date,new Date().toISOString().slice(0,10));
          assert.equal(filters.status,'failed');
          const eligible=filters.prefix?existingError?.startsWith(filters.prefix):filters.error===undefined?filters.tokens===existingTokens:filters.error===existingError;
-         return {data:filters.status===existingStatus && eligible ? {tokens:existingTokens} : null};
+         return {data:filters.status===existingStatus && eligible ? {tokens:existingTokens,error:existingError} : null};
        }
      };
      return query;
@@ -146,4 +146,15 @@ test('only the independently approved rewrite publishes and both attempts count'
  assert.equal(p.calls.length,4);
  assert.equal(p.writes.filter(w=>w.table==='daily_news_synopses').length,1);
  assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===240));
+});
+
+test('guided recovery uses the prior critique once and cannot reclaim itself',async()=>{
+ const failed={duplicate:true,existingStatus:'failed',existingTokens:240,existingError:'Editorial recovery failed: Daily brief failed quality review: missing principle'};
+ const p=pipeline(failed);
+ await p.run({retryRewrite:true});
+ assert.match(p.calls[0].messages[1].content,/missing principle/);
+ assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===360));
+ const denied=pipeline({...failed,existingError:'Guided rewrite failed: Daily brief failed quality review: missing principle'});
+ assert.equal((await denied.run({retryRewrite:true})).skipped,true);
+ assert.equal(denied.calls.length,0);
 });
