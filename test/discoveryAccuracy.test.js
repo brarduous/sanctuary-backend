@@ -180,3 +180,9 @@ test('narrative planning does not force a devotional psalm into trivia and preco
  const aligned=buildWeekPlan('2026-10-26',{devotionals:[{date:'2026-10-28',scripture_reference:'Luke 19:5'}]}).days.find(row=>row.date==='2026-10-28');
  assert.equal(aligned.devotionalAligned,true);assert.match(aligned.sourceReference,/^Luke 19:/);
 });
+
+test('daily difficulty retries distinguish the measured band from the assignment',()=>{
+ const {retryFeedback}=require('../utils/discoveryAccuracy');
+ const feedback=retryFeedback({difficulty:{level:'challenging'}},['daily_set_difficulty_mismatch'],'moderate');
+ assert.match(feedback[0],/last draft challenging.*Target: moderate.*direct recall/);
+});
