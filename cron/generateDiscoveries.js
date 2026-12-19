@@ -19,8 +19,9 @@ async function generateDiscoveries() {
   if (verifier === adversarial) throw new Error('Discovery requires two distinct verification models.');
   const resolvedConfig={ ...config, generatorModel, reviewModels: [verifier, adversarial] };
   const models = createDiscoveryModels(resolvedConfig);
-  const dailySets=await require('../utils/discoveryDailySets').ensureDailySets({db,models,config:resolvedConfig});
-  dailySets.status=await require('../utils/discoveryDelivery').withScheduledFallbacks(db,dailySets.status);
+  // Cover tomorrow's seven-day probe before midnight Eastern rolls the window.
+  const dailySets=await require('../utils/discoveryDailySets').ensureDailySets({db,models,config:resolvedConfig,runwayDays:8});
+  dailySets.status=await require('../utils/discoveryDelivery').reserveFallbacks(db,dailySets.status);
   return {generated:dailySets.published>0,dailySets,status:dailySets.status};
 }
 async function discoveryRunHealth(status,{now=new Date(),through=process.env.DISCOVERY_RECYCLE_THROUGH,fetcher=fetch,baseUrl=process.env.QUALITY_API_BASE_URL || 'https://api.sanctuaryapp.us'}={}){
@@ -54,7 +55,10 @@ if(require.main===module) {
     }
     const health=await discoveryRunHealth(result.status);
     console.log('[Daily Discovery]',JSON.stringify({...result,health}));
-    if(health.status==='fail')process.exitCode=1;
+    if(health.status==='fail'){
+      process.send?.({missing:result.status.missingDates.filter(day=>!result.status.scheduledFallbacks?.[day])});
+      process.exitCode=1;
+    }
   }).catch(error=>{console.error('[Daily Discovery] Job failed:',error.message);process.exitCode=1;});
 }
 module.exports={getDiscoveryCurriculumStatus,generateDiscoveries,discoveryRunHealth};

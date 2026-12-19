@@ -86,8 +86,16 @@ function assessCandidate(content,evidence,reviews,options={}) {
   if(options.dailySet && difficulty?.level!==options.targetDifficulty)reasons.push('daily_set_difficulty_mismatch');
   return {policyVersion:POLICY,copyPolicyVersion:COPY_POLICY,questionCraft:{policyVersion:CRAFT_POLICY,minimumScore:6,score:craft.length===2 ? Math.min(...craft.map(rating=>rating.score)):0,assessments:craft},accepted:reasons.length===0,minimumScore:threshold,evidenceScore:scores.length ? Math.min(...scores) : 0,candidateSha256:sha(content),sourceSha256:evidence.sourceSha256,corpusVersion:evidence.corpusVersion,corpusSha256:evidence.corpusSha256,questionFingerprint:fingerprint(content),difficulty,difficultyTargetMet:difficulty?.level===options.targetDifficulty,reasons:[...new Set(reasons)],reviews};
 }
-function retryFeedback(verification,reasons=[]) {
+function retryFeedback(verification,reasons=[],target) {
+  const guidance={
+    easy:'Use broad recognition with plainly distinct choices and no inference.',
+    moderate:'Ask for direct recall of a well-known fact with credible, distinct same-category choices. Avoid combining a less familiar detail with an inference.',
+    challenging:'Ask for one accessible connection about a familiar scene with a helpful clue and distinguishable choices.'
+  };
+  const measured=verification?.difficulty;
+  const calibration=reasons.includes('daily_set_difficulty_mismatch') && Object.hasOwn(guidance,target)
+    ? [`Reviewers rated the last draft ${measured?.level || 'inconsistently'}. Target: ${target}. ${guidance[target]}`] : [];
   const comments=(verification?.reviews || []).flatMap(review=>[...(review.unresolvedIssues || []),review.questionCraft?.rationale,review.difficulty?.rationale]).filter(value=>typeof value==='string').map(value=>value.slice(0,700));
-  return [...new Set([...reasons,...comments])].slice(0,12);
+  return [...new Set([...calibration,...reasons,...comments])].slice(0,12);
 }
 module.exports={POLICY,MIN_SCORE,SCOPE,candidateFromDraft,fingerprint,similarity,exactQuote,deterministicChecks,assessCandidate,retryFeedback};

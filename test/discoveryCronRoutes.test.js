@@ -70,3 +70,38 @@ test('planned deliveries cover only exhausted gaps with three intact released re
  tables.discovery_revisions.pop();
  assert.equal(await check(),'fail');
 });
+
+test('reserves an intact unused set once for an exhausted future slot',async()=>{
+ const {reserveFallbacks}=require('../utils/discoveryDelivery');
+ const day='2026-12-25',source='2026-11-06';
+ const status={today:'2026-12-19',missingDates:[day],exhaustedDates:[day]};
+ const tables={
+  discovery_runtime_settings:{enabled:true,recycle_unplayed_sets:true},
+  discovery_daily_set_items:[1,2,3].map(position=>({position,publication_date:source,discovery_id:position,revision:1})),
+  discoveries:[1,2,3].map(id=>({id,withdrawn:false})),
+  discovery_revisions:[1,2,3].map(discovery_id=>({discovery_id,revision:1})),
+  discovery_delivery_items:[],discovery_delivery_days:[],discovery_completions:[],discovery_metrics:[{discovery_id:1}]
+ };
+ const chain=function(){return this};
+ const db={from(table){return {data:tables[table],select:chain,eq:chain,in:chain,maybeSingle:chain,lt:chain,order:chain,limit:chain,
+ insert(row){
+  tables[table].push(row);
+  tables.discovery_delivery_items=tables.discovery_daily_set_items.map(item=>({...item,publication_date:row.presentation_date,source_publication_date:row.source_date}));
+  return {};
+ }}}};
+ assert.deepEqual((await reserveFallbacks(db,status)).scheduledFallbacks,{});
+ tables.discovery_metrics=[];
+ assert.deepEqual((await reserveFallbacks(db,status)).scheduledFallbacks,{[day]:source});
+ await reserveFallbacks(db,status);
+ assert.equal(tables.discovery_delivery_days.length,1);
+});
+
+test('cron emails explain uncovered dates and stale news without exposing logs',()=>{
+ const {formatAlert}=require('../utils/operationalErrors');
+ const {subject,text}=formatAlert({workflow:'cron/appQuality.js',code:'CRON_JOB_FAILED',status:1},'2026-12-19T22',{
+  checks:{public_brief:{status:'warn',ageHours:24.89,message:'secret'},trivia_runway:{missingDates:['2026-12-24','2026-12-25','secret'],scheduledFallbacks:{'2026-12-24':'2026-12-01'}}}
+ });
+ assert.match(subject,/Daily News is 24 hours old/);
+ assert.match(text,/2026-12-25/);
+ assert.doesNotMatch(text,/secret|2026-12-24/);
+});

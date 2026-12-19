@@ -22,7 +22,10 @@ if (require.main === module) {
         areas: report?.areas,
         content
       }));
-      if (report?.cronRequiresAttention ?? (report?.releaseGate === 'needs_attention')) process.exitCode = 1;
+      if (report?.cronRequiresAttention ?? (report?.releaseGate === 'needs_attention')) {
+        process.send?.({checks:report.checks,privacy:report.areas?.privacy?.status,kind});
+        process.exitCode = 1;
+      }
     })
     .catch(error => {
       console.error('[App Quality]', error.message);

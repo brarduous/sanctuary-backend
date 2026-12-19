@@ -35,7 +35,7 @@ function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens,e
          assert.equal(filters.edition_date,new Date().toISOString().slice(0,10));
          assert.equal(filters.status,'failed');
          const eligible=filters.prefix?existingError?.startsWith(filters.prefix):filters.error===undefined?filters.tokens===existingTokens:filters.error===existingError;
-         return {data:filters.status===existingStatus && eligible ? {tokens:existingTokens} : null};
+         return {data:filters.status===existingStatus && eligible ? {tokens:existingTokens,error:existingError} : null};
        }
      };
      return query;
@@ -48,7 +48,7 @@ function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens,e
   '../prompts':{getDailyNewsSynopsisPrompt:async()=> 'Daily news'},
   '../utils/newsBrief':{parseDailyEditionResponse:()=>({synopsis:'Summary',details:'Details',stories:[],thought_to_remember:'Thought',prayer:'Prayer',tokens:100})},
   '../utils/dailyNewsSources':{fetchDailyBriefSources:async()=>[{title:'Reported story'}]},
-  '../utils/newsReaderReview':{reviewNewsReaderCopy:async(client,options)=>{calls.push(options);return {accepted,issues:accepted?[]:['Unsupported claim'],tokens:20};}},
+  '../utils/newsReaderReview':{reviewNewsReaderCopy:async(client,options)=>{calls.push(options);if(Array.isArray(accepted))return {accepted:accepted.shift(),issues:["Unsupported claim"],tokens:20};return {accepted,issues:accepted?[]:['Unsupported claim'],tokens:20};}},
   '../utils/modelRegistry':{chatCompletion:(client,_workflow,request)=>client.chat.completions.create(request)},
   '../utils/helpers':{logEvent:async()=>{}}
  };
@@ -101,8 +101,10 @@ test('an incomplete draft records its usage without reviewing or publishing',asy
  assert.ok(p.writes.some(w=>w.payload.status==='failed' && w.payload.tokens===100));
  assert.ok(!p.writes.some(w=>w.table==='daily_news_synopses'));
 });
-test('failed review preserves previous edition and does not trigger a paid rewrite',async()=>{
- const p=pipeline({accepted:false});await assert.rejects(p.run(),/Unsupported claim/);assert.equal(p.calls.length,2);
+test('two rejected reviews preserve previous edition and stop',async()=>{
+ const p=pipeline({accepted:false});await assert.rejects(p.run(),/Unsupported claim/);assert.equal(p.calls.length,4);
+ assert.match(p.calls[2].messages[1].content,/Unsupported claim/);
+ assert.ok(p.writes.some(w=>w.payload.status==="failed" && w.payload.tokens===240));
  assert.ok(!p.writes.some(w=>w.table==='daily_news_synopses'));assert.ok(p.writes.some(w=>w.payload.status==='failed'));
 });
 test('email renders the shared edition and safely links to original reporting without article outlooks',()=>{
@@ -136,4 +138,23 @@ test('manual review retry is bounded and accounts for both attempts',async()=>{
  const second=pipeline({...options,existingError:failure.error});
  assert.equal((await second.run({retryReview:true})).skipped,true);
  assert.equal(second.calls.length,0);
+});
+
+test('only the independently approved rewrite publishes and both attempts count',async()=>{
+ const p=pipeline({accepted:[false,true]});
+ await p.run();
+ assert.equal(p.calls.length,4);
+ assert.equal(p.writes.filter(w=>w.table==='daily_news_synopses').length,1);
+ assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===240));
+});
+
+test('guided recovery uses the prior critique once and cannot reclaim itself',async()=>{
+ const failed={duplicate:true,existingStatus:'failed',existingTokens:240,existingError:'Editorial recovery failed: Daily brief failed quality review: missing principle'};
+ const p=pipeline(failed);
+ await p.run({retryRewrite:true});
+ assert.match(p.calls[0].messages[1].content,/missing principle/);
+ assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===360));
+ const denied=pipeline({...failed,existingError:'Guided rewrite failed: Daily brief failed quality review: missing principle'});
+ assert.equal((await denied.run({retryRewrite:true})).skipped,true);
+ assert.equal(denied.calls.length,0);
 });

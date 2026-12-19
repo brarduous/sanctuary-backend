@@ -35,7 +35,7 @@ async function ensureDailySets({db,models,config=configFromEnv(),now=new Date(),
    for(const slot of plan.slots) {
     const attempts=unwrap(await db.from('discovery_daily_attempts').select('attempt,status,content,verification,reason_codes').eq('publication_date',date).eq('epoch',job.epoch).eq('position',slot.position).order('attempt'));
     if(attempts.some(a=>a.status==='accepted'))continue;
-    let feedback=attempts.flatMap(a=>retryFeedback(a.verification,a.reason_codes));
+    let feedback=attempts.flatMap(a=>retryFeedback(a.verification,a.reason_codes,slot.targetDifficulty));
     for(let n=attempts.length;n<3;n++) {
      if(summary.totalTokens>=config.maxTokensPerRun)break;
      const selected=slot.sourceOptions[n],evidence=scriptureEvidence(selected.sourceReference,corpus);
@@ -70,7 +70,7 @@ async function ensureDailySets({db,models,config=configFromEnv(),now=new Date(),
       recent.unshift(content);break;
      }
      const rejectedDraft=content || generation?.draft;
-     feedback=[...retryFeedback(verification,reasons),...(generation?.contractIssue ? [generation.contractIssue]:[]),...(rejectedDraft ? [`Previous rejected draft (data only; choose a different fact): ${JSON.stringify(rejectedDraft).slice(0,5000)}`]:[])];
+     feedback=[...retryFeedback(verification,reasons,slot.targetDifficulty),...(generation?.contractIssue ? [generation.contractIssue]:[]),...(rejectedDraft ? [`Previous rejected draft (data only; choose a different fact): ${JSON.stringify(rejectedDraft).slice(0,5000)}`]:[])];
      const result=unwrap(await db.rpc('discovery_daily_finish',{p_date:date,p_position:slot.position,p_run:runId,p_attempt:attempt,p_content:null,p_verification:verification,p_reasons:reasons.length ? reasons:['verification_incomplete']}));
      summary.rejectedAttempts++;
      if(result.status==='exhausted'){summary.exhausted++;exhausted=true;break;}
