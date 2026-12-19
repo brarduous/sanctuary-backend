@@ -5,17 +5,19 @@ const { reportOperationalError } = require('../utils/operationalErrors');
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!command || !args[0]) throw new Error('A job command and name are required');
-  const child = spawn(command, args, { stdio: 'inherit' });
+  let diagnostic;
+  const child = spawn(command, args, { stdio: ['inherit','inherit','inherit','ipc'] });
+  child.on('message', message => { diagnostic = message; });
   const forward = signal => child.kill(signal);
   process.on('SIGTERM', forward);
   process.on('SIGINT', forward);
   try {
     const code = await new Promise((resolve, reject) => {
       child.once('error', reject);
-      child.once('exit', (exitCode, signal) => resolve(signal ? 1 : exitCode));
+      child.once('close', (exitCode, signal) => resolve(signal ? 1 : exitCode));
     });
     if (code) {
-      await reportOperationalError(args[0], { code: 'CRON_JOB_FAILED', status: code });
+      await reportOperationalError(args[0], { code: 'CRON_JOB_FAILED', status: code }, { diagnostic });
     }
     process.exitCode = code;
   } finally {

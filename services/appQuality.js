@@ -84,9 +84,9 @@ async function operationalReport({db,now=new Date(),fetcher=fetch,baseUrl=proces
  report.releaseGate=['fail','warn'].includes(report.areas.delivery.status)||report.areas.privacy.status==='fail'?'needs_attention':'no_observed_delivery_failure';
  const scheduledCoverage=report.checks.public_trivia?.status==='pass' &&
   report.checks.trivia_runway?.status==='warn' &&
-  triviaRunway.missingDates.every(day=>day>triviaDate && triviaRunway.scheduledFallbacks?.[day]);
+  triviaRunway.missingDates.every(day=>day===triviaDate ? fallbackCoversToday : day>triviaDate && triviaRunway.scheduledFallbacks?.[day]);
  report.cronRequiresAttention=report.releaseGate==='needs_attention' && (
-  (!fallbackCoversToday && !scheduledCoverage) || report.areas.privacy.status==='fail' ||
+  !scheduledCoverage || report.areas.privacy.status==='fail' ||
   deliveryChecks.some(check=>check!==report.checks.trivia_runway && ['warn','fail'].includes(check.status))
  );
  report.limitations.push('Unknown areas remain unmeasured. Scores are never averaged to hide a failed safety, privacy, billing, or availability check.');
