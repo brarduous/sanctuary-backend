@@ -1,20 +1,20 @@
 const {scriptureEvidence,loadCorpus}=require('./discoveryScripture');
 const {VERSION:editorialVersion}=require('./discoveryEditorial');
 const {VERSION:writerVersion}=require('./discoveryWriterPolicy');
-const VERSION='discovery-daily-set-plan-v5';
+const VERSION='discovery-daily-set-plan-v6';
 // Plans, not questions or approvals. Distinct images/choices matter more than
 // incidental numbers. Three trusted sources are frozen before each slot starts.
 const SOURCES={
  easy:[
   ['Mark 6:30-44','Name Jesus feeding the five thousand. Alongside the loaves ask which food he shared. Offer four familiar foods that could accompany bread, like olives, dates, fish and cheese.'],
   ['Matthew 4:1-4','Name Jesus being tempted after fasting. Ask what the tempter suggested turning stones into. Give four familiar foods, no clue about bread.'],
-  ['Genesis 28:10-15','Name Jacob dreaming of angels. Ask what they climbed, with distinct ways of climbing such as a ladder, a mountain, a tower and a tree.'],
+  ['Genesis 28:10-15','Name Jacob and his dream. Ask what reached heaven from earth. Use four believable images reaching into the sky. Save the angels moving up and down for the reveal.'],
   ['Exodus 14:19-22','Name Moses stretching out his hand. Ask what divided, without mentioning water. Give four large natural features.'],
-  ['Genesis 6:13-22','Name Noah and the flood; ask about the ark, not wood, measurements or numbers.'],
+  ['Genesis 6:13-22','Name Noah and the flood. The passage uses ship for the ark. Contrast four plausible things to build for shelter and save the door in the side for the reveal.'],
   ['Daniel 6:14-23','Name Daniel in the den; identify the lions, no obscure details.'],
   ['Exodus 3:1-12','Name Moses and the unusual burning plant; ask about the bush, not a place or count.'],
   ['1 Samuel 17:23-40','Name David facing the giant; ask the widely known identity Goliath, not armor or numbers.'],
-  ['Luke 2:1-14','Name the birth of Jesus; use the manger as a concrete, familiar image.'],
+  ['Genesis 1:1-5','Ask what God called into being on the first day with the words “Let there be”. Use four familiar elements of creation. Save the naming of day and night for the reveal.'],
   ['John 2:1-11','Name Jesus at the wedding; use water becoming wine, no counts or place-name recall.'],
   ['Genesis 9:12-17','Name Noah after the flood; ask about the rainbow as a visible sign.'],
   ['Exodus 2:1-10','Name baby Moses by the river; use the basket, no obscure names.'],
@@ -24,10 +24,10 @@ const SOURCES={
   ['Genesis 3:1-13','Frame the garden story clearly; ask about the speaking serpent, not theology or interpretation.'],
  ],
  moderate:[
-  ['Joshua 6:15-20','Name the march around the city and ask what instruments the priests blew. Use distinct wind instruments and avoid giving away the answer.'],
-  ['Luke 15:3-7','Frame the parable of finding a lost sheep. Ask where the man carries it. Use four believable ways of carrying a sheep.'],
-  ['Daniel 3:19-25','Name the fiery furnace and the surprised king. Ask what the men were doing in the fire. Use four parallel bodily actions.'],
-  ['Mark 1:4-8','Name John baptizing in the wilderness. Ask what he ate with wild honey. Use four foods available outdoors.'],
+  ['Psalms 23:1-6','Name Psalm 23 and the walk through the dark valley. Ask what the speaker calls Yahweh at the start, with four familiar biblical images.'],
+  ['Luke 2:1-14','Name the birth of Jesus. Ask what the angel said the baby would be lying in. Use four plausible places to lay a newborn. The passage says feeding trough.'],
+  ['Matthew 14:22-33','Ask which disciple stepped out of the boat to walk toward Jesus. Offer familiar disciples, then explain what happened when he began sinking.'],
+  ['Matthew 4:1-4','Name Jesus after his fast. Ask what the tempter wanted the stones to become. Use four believable, familiar foods.'],
   ['Exodus 3:1-12','Name Moses and the burning bush. Ask about removing sandals with a helpful clue, not a place name.'],
   ['Matthew 2:1-12','Name the visitors following the star; ask about a familiar gift, never number or obscure titles.'],
   ['Luke 19:1-10','Name Zacchaeus and the crowd; use the familiar climb to see Jesus, not tree species or restitution.'],
@@ -38,10 +38,13 @@ const SOURCES={
   ['Exodus 2:1-10','Name baby Moses at the river; use the basket or family relationship, no minor-name recall.'],
   ['Numbers 22:22-35','Introduce Balaam and the unusual encounter clearly; ask about the talking donkey, no minor roles.'],
   ['Daniel 6:14-23','Name Daniel and the lions; ask about the angel in the rescue with a helpful contextual clue.'],
-  ['1 Samuel 17:23-40','Name David preparing to face Goliath; use offered armor and its rejection, no counts.'],
-  ['John 20:11-18','Name Mary encountering Jesus outside the tomb; use the gardener mistake with helpful context.'],
+  ['Joshua 6:15-20','Name the march around the city and ask what instruments the priests blew. Use distinct wind instruments and avoid giving away the answer.'],
+  ['Mark 1:4-8','Name John baptizing in the wilderness. Ask what he ate besides wild honey. Use four foods available outdoors.'],
  ],
  challenging:[
+  ['John 20:11-18','Name the gardener mix-up outside the tomb. Ask who mistook Jesus for the gardener, with four distinct, familiar names.'],
+  ['Daniel 3:19-25','Name the fiery furnace and the surprised king. Ask what the men were doing in the fire. Use four parallel bodily actions.'],
+  ['Luke 15:3-7','Frame the parable of the lost sheep. Ask how the man carries the sheep he finds. Use four credible ways to carry a full-sized sheep.'],
   ['Genesis 41:1-7','Name Pharaoh dreaming. Link the thin cows swallowing healthy cows to the second dream. Ask what swallowed its own kind this time. Offer four crop images.'],
   ['Acts 16:25-30','Introduce Paul and Silas in prison. Connect the open doors and the jailer drawing his sword. Ask what he believed had happened. Use parallel plausible fears.'],
   ['1 Kings 17:1-7','Name Elijah and the dry spell. Connect the brook and his meals. Ask which birds delivered his food. Give four familiar local birds.'],
@@ -61,15 +64,17 @@ const SOURCES={
  ]
 };
 const chapterOf=reference=>reference.replace(/:\d.*$/,'');
-function buildDailySetPlan(date,corpus=loadCorpus(),weekContext=[]) {
+function buildDailySetPlan(date,corpus=loadCorpus(),weekContext=[],{saved={},previous=[]}={}) {
  const n=Math.floor(Date.parse(date+'T12:00:00Z')/86400000);
- const usedChapters=new Set();
+ const usedChapters=new Set(Object.values(saved).map(option=>chapterOf(option.sourceReference)));
+ const previousChapters=new Set(previous.flatMap(plan=>plan.slots.flatMap(slot=>slot.sourceOptions.map(option=>chapterOf(option.sourceReference)))));
  const recentChapters=new Set(weekContext.map(row=>row.content?.scriptureReference).filter(Boolean).map(chapterOf));
+ const priority=ref=>2*Number(recentChapters.has(chapterOf(ref)))+Number(previousChapters.has(chapterOf(ref)));
  const slots=Object.entries(SOURCES).map(([targetDifficulty,pool],index)=>{
   const offsets=[...new Set([0,4,8,...Array.from({length:pool.length},(_,i)=>i)])];
   const candidates=offsets.map(offset=>pool[((n+offset)%pool.length+pool.length)%pool.length]);
-  candidates.sort(([left],[right])=>Number(recentChapters.has(chapterOf(left)))-Number(recentChapters.has(chapterOf(right))));
-  const sourceOptions=[];
+  candidates.sort(([left],[right])=>priority(left)-priority(right));
+  const sourceOptions=saved[targetDifficulty] ? [saved[targetDifficulty]] : [];
   for(const [reference,angle] of candidates){
    const chapter=chapterOf(reference);
    if(usedChapters.has(chapter))continue;
@@ -82,4 +87,4 @@ function buildDailySetPlan(date,corpus=loadCorpus(),weekContext=[]) {
  });
  return {version:VERSION,date,editorialVersion,writerVersion,corpusVersion:corpus.version,corpusSha256:corpus.sha256,theme:'Three discoveries worth sharing',learningGoal:'Build confidence with widely known stories: Easy recognition, Medium a familiar detail with a clue, Hard one attainable connection. No specialist recall in any slot.',slots};
 }
-module.exports={VERSION,SOURCES,buildDailySetPlan};
+module.exports={VERSION,SOURCES,chapterOf,buildDailySetPlan};

@@ -3,7 +3,7 @@ require('dotenv').config();
 const {randomUUID}=require('node:crypto');
 const {configFromEnv,safeFailure}=require('../../utils/discoveryCurriculum');
 const {createDiscoveryModels}=require('../../utils/discoveryModels');
-const {buildDailySetPlan}=require('../../utils/discoveryDailyPlan');
+const {recoveryPlan,loadPlacement,loadRetained,scheduledNeighbors}=require('../../utils/discoveryRetry');
 const {loadCorpus,scriptureEvidence,sha}=require('../../utils/discoveryScripture');
 const {assessCandidate,deterministicChecks,retryFeedback,POLICY}=require('../../utils/discoveryAccuracy');
 const {validateContent,shiftDate}=require('../../utils/discoveries');
@@ -23,23 +23,38 @@ async function prepare({db,models,from='2026-11-04',days=2,config=configFromEnv(
    const date=shiftDate(from,day),items=[],verifications=[];
    const publishedNeighbors=unwrap(await db.rpc('discovery_daily_week_context',{p_date:date}));
    const preparedQuestions=report.sets.flatMap(set=>set.items.map(content=>({content})));
-   const plan=buildDailySetPlan(date,corpus,[...publishedNeighbors,...preparedQuestions]);
+   const scheduled=await scheduledNeighbors(db,date,[...publishedNeighbors,...report.sets]);
+   const job=unwrap(await db.from('discovery_daily_jobs').select('plan,status,epoch,set_review').eq('publication_date',date).maybeSingle());
+   const withheld=prior?.sets?.find(set=>set.date===date && !set.approved);
+   const previousPlans=[job?.plan,withheld?.plan].filter(Boolean);
+   if(withheld)recent.push(...withheld.items);
+   const plan=await recoveryPlan({db,date,corpus,job:withheld?null:job,previous:previousPlans,weekContext:[...publishedNeighbors,...scheduled,...preparedQuestions],recent,config});
    for(const slot of plan.slots){
     // Reuse saved raw assessments under the finalized audience bands. Do not
     // re-run a rejected manuscript hoping for a favorable model verdict.
     let reused=false;
     for(const previous of prior?.attempts||[]){
      if(previous.date!==date||previous.position!==slot.position||!previous.content||!previous.verification?.reviews)continue;
+     if(!slot.sourceOptions.some(option=>!option.reuse&&!option.retain&&option.sourceReference===previous.content.scriptureReference))continue;
      const evidence=scriptureEvidence(previous.content.scriptureReference);
-     const verification=assessCandidate(previous.content,evidence,previous.verification.reviews,{dailySet:true,targetDifficulty:slot.targetDifficulty,recent});
+     const verification=assessCandidate(previous.content,evidence,previous.verification.reviews,{dailySet:true,targetDifficulty:slot.targetDifficulty,minimumScore:config.minimumScore,recent});
      if(!verification.accepted)continue;
      const content=validateContent({...previous.content,difficulty:verification.difficulty});
      items.push(content);verifications.push(verification);recent.unshift(content);
      report.attempts.push({...previous,verification,reasons:[],reusedFrom:priorRunId,calibration:'final-v3-audience-bands'});await save();reused=true;break;
     }
     if(reused)continue;
-    let feedback=[];
+    let feedback=(withheld?.reviews || job?.set_review || []).flatMap(review=>review.issues || []).slice(0,6);
     for(const [index,source] of slot.sourceOptions.entries()){
+     if(source.reuse||source.retain){
+      const saved=source.retain ? await loadRetained(db,date,slot,{corpus,config,recent}) : await loadPlacement(db,source.reuse,{corpus,config,recent});
+      if(!saved || saved.verification.difficulty.level!==slot.targetDifficulty)continue;
+      const {content,verification}=saved;
+      const item=validateContent({...content,difficulty:verification.difficulty});
+      items.push(item);verifications.push(verification);recent.unshift(item);
+      report.attempts.push({date,position:slot.position,attempt:index+1,source:source.sourceReference,content,verification,reasons:[]});
+      await save();break;
+     }
      if(report.totalTokens>=budget)throw Error('Bounded token budget reached.');
      const evidence=scriptureEvidence(source.sourceReference),research=buildResearchPacket(evidence);
      let content,verification,generation,reasons=[];
@@ -53,7 +68,7 @@ async function prepare({db,models,from='2026-11-04',days=2,config=configFromEnv(
      report.attempts.push({date,position:slot.position,attempt:index+1,source:source.sourceReference,content,generation,verification,reasons});await save();
      console.log(JSON.stringify({date,position:slot.position,attempt:index+1,accepted:verification?.accepted===true,reasons,totalTokens:report.totalTokens}));
      if(verification?.accepted){content=validateContent({...content,difficulty:verification.difficulty});items.push(content);verifications.push(verification);recent.unshift(content);break;}
-     feedback=retryFeedback(verification,reasons);
+     feedback=retryFeedback(verification,reasons,slot.targetDifficulty);
     }
     if(items.length!==slot.position)throw Error(`Question ${date}/${slot.position} exhausted; prior rejections retained.`);
    }
@@ -66,7 +81,8 @@ async function prepare({db,models,from='2026-11-04',days=2,config=configFromEnv(
     ...liveContext.filter(row=>!preparedDates.has(row.date)),
     ...preparedNeighbors.flatMap(set=>set.items.map((content,index)=>({date:set.date,position:index+1,content})))
    ].sort((a,b)=>a.date.localeCompare(b.date)||a.position-b.position);
-   const reviews=await models.reviewSet(items,{weekContext});report.totalTokens+=reviews.reduce((n,r)=>n+(r.usage?.totalTokens||0),0);
+   if(report.totalTokens>=budget)throw Error('Bounded token budget reached before final review.');
+   const reviews=await models.reviewSet(items,{weekContext,scheduled});report.totalTokens+=reviews.reduce((n,r)=>n+(r.usage?.totalTokens||0),0);
    const approved=reviews.length===2&&reviews.every(r=>r.approved===true&&r.issues.length===0);
    report.sets.push({date,plan,items,verifications,reviews,approved});await save();
    if(!approved)throw Error(`Final editors withheld ${date}; revise the concrete defects before retrying.`);

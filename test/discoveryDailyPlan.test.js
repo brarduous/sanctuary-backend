@@ -28,3 +28,29 @@ test('daily reviewers receive the publication threshold and ordinary reviews kee
  assert.doesNotMatch(DAILY_REVIEWER,/at least 6\/8/);
  assert.match(REVIEWER,/at least 6\/8/);
 });
+
+test('a revised plan rotates away from exhausted chapters even on the current writer version',()=>{
+ const day='2027-01-09',first=buildDailySetPlan(day);
+ const chapters=plan=>plan.slots.flatMap(s=>s.sourceOptions.map(o=>o.sourceReference.split(':')[0]));
+ const next=buildDailySetPlan(day,undefined,[],{previous:[first]});
+ assert.equal(new Set(chapters(next)).size,9);
+ assert.ok(chapters(next).every(chapter=>!chapters(first).includes(chapter)));
+});
+
+test('both final editors see fallback questions, without changing the publication RPC context',async()=>{
+ const {createDiscoveryModels}=require('../utils/discoveryModels');
+ const canonical=[{date:'2027-01-07',position:1,content:{prompt:'Canonical'}}];
+ const scheduled=[{date:'2027-01-05',position:1,sourceDate:'2026-12-29',content:{prompt:'Earlier edition'}}];
+ const calls=[];
+ const client={responses:{async create(request){
+  calls.push(JSON.parse(request.input).publishedRollingWeek);
+  return {status:'completed',id:'test-review',model:request.model,output_text:JSON.stringify({approved:false,issues:['The backup repeats the same answer.'],rationale:'The scene appeared earlier this week.'})};
+ }}};
+ const models=createDiscoveryModels({generatorModel:'writer',reviewModels:['review-a','review-b'],client});
+ const reviews=await models.reviewSet([{prompt:'Candidate'}],{weekContext:canonical,scheduled});
+ assert.deepEqual(calls,[[...canonical,...scheduled],[...canonical,...scheduled]]);
+ for(const review of reviews){
+  assert.deepEqual(review.weekContext,canonical);
+  assert.deepEqual(review.scheduledNeighbors,scheduled);
+ }
+});
