@@ -1,7 +1,7 @@
 require('dotenv').config();
 
 const axios = require('axios');
-const cheerio = require('cheerio');
+const { parseNewsHtml } = require('../utils/newsHtml');
 const supabase = require('../config/supabase');
 const { generateAndSaveScripturalOutlook } = require('../cron/generateScripturalOutlook');
 const { wordCount } = require('../utils/newsEvidence');
@@ -16,26 +16,22 @@ function clean(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
 
-function boundedPreview($) {
-  const candidates = [
-    $('meta[property="og:description"]').attr('content'),
-    $('meta[name="description"]').attr('content'),
-    $('meta[name="twitter:description"]').attr('content'),
-  ].map(clean).filter(Boolean);
-  $('script[type="application/ld+json"]').each((_, element) => {
+function boundedPreview(page) {
+  const candidates = page.descriptions.map(clean).filter(Boolean);
+  for (const script of page.jsonLd) {
     try {
-      const value = JSON.parse($(element).text());
+      const value = JSON.parse(script);
       const records = Array.isArray(value) ? value : [value];
       for (const record of records) {
         const nodes = Array.isArray(record?.['@graph']) ? record['@graph'] : [record];
         for (const node of nodes) if (node?.description) candidates.push(clean(node.description));
       }
     } catch { /* Ignore malformed publisher metadata. */ }
-  });
+  }
   const unique = [...new Set(candidates)];
   let preview = unique.sort((left, right) => wordCount(right) - wordCount(left))[0] || '';
   if (wordCount(preview) < minWords) {
-    const paragraphs = $('article p, main p').map((_, element) => clean($(element).text())).get().filter((text) => wordCount(text) >= 20);
+    const paragraphs = page.articleParagraphs.map(clean).filter((text) => wordCount(text) >= 20);
     preview = [preview, ...paragraphs.slice(0, 3)].filter(Boolean).join(' ');
   }
   return preview.split(/\s+/).slice(0, maxWords).join(' ');
@@ -49,13 +45,13 @@ async function restoreCandidate(row) {
       maxRedirects: 5,
       headers: { 'User-Agent': 'SanctuaryNewsBot/1.0 (+https://www.sanctuarynews.org)' },
     });
-    const $ = cheerio.load(response.data);
-    const body = boundedPreview($);
+    const page = parseNewsHtml(response.data);
+    const body = boundedPreview(page);
     if (wordCount(body) < minWords) {
       console.warn(`Replay skipped thin preview (${wordCount(body)} words): ${row.title}`);
       return null;
     }
-    const image = $('meta[property="og:image"]').attr('content') || $('meta[name="twitter:image"]').attr('content') || row.thumbnail_url;
+    const image = page.image || row.thumbnail_url;
     return {
       title: row.title,
       url: response.request?.res?.responseUrl || row.canonical_url,

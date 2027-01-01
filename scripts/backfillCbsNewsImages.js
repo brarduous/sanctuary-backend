@@ -1,5 +1,5 @@
 const axios = require('axios');
-const cheerio = require('cheerio');
+const { parseNewsHtml } = require('../utils/newsHtml');
 const supabase = require('../config/supabase');
 
 require('dotenv').config();
@@ -17,10 +17,7 @@ async function publisherImageUrl(articleUrl) {
         maxRedirects: 5,
         headers: { 'User-Agent': 'SanctuaryNewsBot/1.0 (+https://sanctuarynews.org)' },
     });
-    const $ = cheerio.load(response.data);
-    const imageUrl = $('meta[property="og:image"]').attr('content')
-        || $('meta[name="twitter:image"]').attr('content')
-        || $('meta[property="twitter:image"]').attr('content');
+    const imageUrl = parseNewsHtml(response.data).image;
     return imageUrl ? new URL(imageUrl, response.request?.res?.responseUrl || articleUrl).toString() : null;
 }
 

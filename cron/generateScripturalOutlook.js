@@ -7,7 +7,7 @@ require('dotenv').config();
 const { createClient } = require('@supabase/supabase-js');
 const axios = require('axios');
 const xml2js = require('xml2js');
-const cheerio = require('cheerio');
+const { parseNewsHtml } = require('../utils/newsHtml');
 const OpenAI = require('openai'); // Use the v4 client
 const { GoogleGenAI } = require('@google/genai');
 const puppeteer = require('puppeteer');
@@ -191,10 +191,7 @@ async function publisherImageUrl(articleUrl) {
             maxRedirects: 5,
             headers: { 'User-Agent': 'SanctuaryNewsBot/1.0 (+https://sanctuarynews.com)' },
         });
-        const $ = cheerio.load(response.data);
-        const imageUrl = $('meta[property="og:image"]').attr('content')
-            || $('meta[name="twitter:image"]').attr('content')
-            || $('meta[property="twitter:image"]').attr('content');
+        const imageUrl = parseNewsHtml(response.data).image;
         return imageUrl ? new URL(imageUrl, response.request?.res?.responseUrl || articleUrl).toString() : null;
     } catch (error) {
         console.warn(`Could not resolve publisher image for ${articleUrl}: ${error.message}`);
@@ -215,7 +212,7 @@ function publisherFallbackImageUrl(publisher) {
 }
 
 function stripHtml(value) {
-    return cheerio.load(`<div>${String(value || '')}</div>`)('div').text().replace(/\s+/g, ' ').trim();
+    return parseNewsHtml(value).text.replace(/\s+/g, ' ').trim();
 }
 
 async function fetchSourceItems(source, parser) {
@@ -707,11 +704,11 @@ async function fetchTopNewsStories(limit = 24) {
                     console.log(`Fetched article content from: ${final_url}`);
                     const html = await response.data;
 
-                    const $ = await cheerio.load(html);
+                    const page = parseNewsHtml(html);
 
                     //get media image from meta tag if thumbnail_url is null
                     if(!thumbnail_url){
-                      const metaImage = $('meta[property="og:image"]').attr('content') || $('meta[name="twitter:image"]').attr('content');
+                      const metaImage = page.image;
                       if(metaImage){
                         thumbnail_url = metaImage;
                       }
@@ -719,13 +716,7 @@ async function fetchTopNewsStories(limit = 24) {
                     }
                     
                     // get all paragraphs and join them
-                    const paragraphs = $('p');
-                    const paragraphText = [];
-                    paragraphs.each(
-                      (i, el) => {
-                        paragraphText.push( $(el).text() );
-                      });
-                    const articleBody = paragraphText.join('\n\n');
+                    const articleBody = page.paragraphs.join('\n\n');
                     
                     const article = {
                         title,
