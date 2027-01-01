@@ -1,12 +1,12 @@
 const axios = require('axios');
 const xml2js = require('xml2js');
-const cheerio = require('cheerio');
+const { parseNewsHtml } = require('./newsHtml');
 const { NEWS_SOURCES } = require('./newsSources');
 
 const MAX_SOURCES = 24;
 const MAX_EXCERPT_CHARS = 900;
 function clean(value, limit) {
-  return cheerio.load(String(value || '')).text().replace(/\s+/g, ' ').trim().slice(0, limit);
+  return parseNewsHtml(value).text.replace(/\s+/g, ' ').trim().slice(0, limit);
 }
 function selectDailyBriefSources(feeds, now = Date.now()) {
   const selected = [], seen = new Set();

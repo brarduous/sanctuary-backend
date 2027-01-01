@@ -201,8 +201,9 @@ adminRouter.post('/daily-sets/:date/retry',async (req,res,next)=>{
     if(!date(req.params.date))invalid('A valid daily-set date is required.');
     const reason=typeof req.body.reason==='string' ? req.body.reason.trim():'';
     if(reason.length<20 || reason.length>1000)invalid('Explain the concrete editorial revision in 20–1000 characters.');
-    const {buildDailySetPlan}=require('../utils/discoveryDailyPlan');
-    const job=unwrap(await supabase.rpc('discovery_daily_retry',{p_date:req.params.date,p_plan:buildDailySetPlan(req.params.date),p_reason:reason,p_operator:req.user.id}));
+    const {buildRetryPlan}=require('../utils/discoveryRetry');
+    const plan=await buildRetryPlan(supabase,req.params.date);
+    const job=unwrap(await supabase.rpc('discovery_daily_retry',{p_date:req.params.date,p_plan:plan,p_reason:reason,p_operator:req.user.id}));
     res.json({retried:true,date:req.params.date,epoch:job.epoch});
   }catch(error){next(error);}
 });

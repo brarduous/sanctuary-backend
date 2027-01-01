@@ -354,3 +354,108 @@ test('an approved preparation can fill an unscheduled day without spending a ret
   await assert.rejects(publishPrepared(options),/fails current evidence|active or published/);
  }finally{await h.close();}
 });
+
+function misplacedAttempt(position,ref,level,attempt=1) {
+ const evidence=scriptureEvidence(ref),content=contentFor(evidence);
+ const reviews=reviewed(content,evidence,level);
+ reviews.forEach((review,index)=>{review.requestedModel=config.reviewModels[index];});
+ const verification=assessCandidate(content,evidence,reviews,{dailySet:true,targetDifficulty:levels[position-1]});
+ assert.deepEqual(verification.reasons,['daily_set_difficulty_mismatch']);
+ verification.candidateContent=content;
+ return {publication_date:today,epoch:0,position,attempt,status:'rejected',source_sha256:evidence.sourceSha256,
+  reason_codes:verification.reasons,verification};
+}
+
+test('only a sole placement miss with the original intact reviews can fill its measured tier',()=>{
+ const {reassessPlacement}=require('../../utils/discoveryRetry');
+ const row=misplacedAttempt(1,refs[1],'moderate');
+ const options={config,corpus,recent:[]};
+ const saved=reassessPlacement(row,options);
+ assert.equal(saved.verification.accepted,true);
+ assert.equal(saved.verification.difficulty.level,'moderate');
+ assert.deepEqual(saved.verification.reviews,row.verification.reviews);
+ assert.equal(row.verification.accepted,false);
+ assert.equal(reassessPlacement(row,{...options,recent:[saved.content]}),null);
+ for(const tamper of [
+  a=>a.reason_codes.push('unsupported_claim'),
+  a=>a.verification.reasons.push('daily_set_editorial_gate'),
+  a=>a.verification.reviews[0].questionAccuracy=94,
+  a=>a.verification.reviews[0].questionCraft.fairChallenge=1,
+  a=>a.verification.reviews[0].difficultyAssessment.questionPromptSha256='stale',
+  a=>a.verification.candidateContent.choices[2].text='different answer',
+  a=>a.verification.difficulty.level='easy',
+  a=>a.verification.reviews[1].requestedModel='retired',
+  a=>a.source_sha256='wrong source',
+ ]){
+  const copy=structuredClone(row);tamper(copy);
+  assert.equal(reassessPlacement(copy,options),null,String(tamper));
+ }
+});
+
+test('an admin retry changes a current plan, reuses misplaced drafts once and still needs both final editors',async()=>{
+ const {buildDailySetPlan}=require('../../utils/discoveryDailyPlan');
+ const h=await createHarness({curriculum:true,dailySets:true,listen:true});
+ try{
+  const original=buildDailySetPlan(today);
+  const runId=randomUUID();
+  await h.db.query("insert into discovery_generation_runs(id,policy_version,corpus_version,corpus_sha256,models,status) values($1,'test',$2,$3,'{}','completed')",[runId,corpus.version,corpus.sha256]);
+  await h.db.query("insert into discovery_daily_jobs(publication_date,plan,status) values($1,$2,'exhausted')",[today,original]);
+  const rows=[misplacedAttempt(2,refs[0],'easy'),misplacedAttempt(1,refs[1],'moderate'),misplacedAttempt(2,refs[2],'challenging',2)];
+  for(const row of rows)assert.equal((await h.client.from('discovery_daily_attempts').insert({...row,run_id:runId})).error,null);
+  const response=await fetch(h.base+'/admin/discoveries/daily-sets/'+today+'/retry',{method:'POST',headers:{Authorization:'Bearer '+ADMIN,'Content-Type':'application/json'},body:JSON.stringify({reason:'Place the individually reviewed questions in the correct measured tiers.'})});
+  assert.equal(response.status,200);
+  const job=(await h.db.query('select * from discovery_daily_jobs')).rows[0];
+  assert.deepEqual(job.retry_history[0].plan,original);
+  assert.deepEqual(job.plan.slots.map(s=>s.sourceOptions[0].sourceReference),refs);
+  assert.equal(new Set(job.plan.slots.flatMap(s=>s.sourceOptions.map(o=>o.sourceReference.split(':')[0]))).size,9);
+  const models=adapter(h);
+  const result=await ensureDailySets({db:h.client,models,config,runwayDays:1,corpus});
+  assert.equal(result.published,1);
+  assert.equal(models.generated,0);
+  const attempts=(await h.db.query('select * from discovery_daily_attempts where epoch=1 order by position')).rows;
+  assert.equal(attempts.length,3);
+  for(const [i,a] of attempts.entries()){
+   assert.equal(a.status,'accepted');
+   assert.equal(a.verification.reusedFrom.position,rows[i].position);
+   assert.deepEqual(a.verification.reviews,rows[i].verification.reviews);
+  }
+  assert.equal((await h.db.query("select * from discovery_daily_attempts where epoch=0 and status='rejected'")).rows.length,3);
+  assert.equal((await h.db.query('select set_review from discovery_daily_jobs')).rows[0].set_review.length,2);
+ }finally{await h.close();}
+});
+
+test('a partial day retains its exact approved ID and a rejected final review still withholds the whole retry',async()=>{
+ const {buildRetryPlan}=require('../../utils/discoveryRetry');
+ const h=await createHarness({curriculum:true,dailySets:true});
+ try{
+  const first=adapter(h),originalReview=first.review;
+  first.review=async input=>{
+   const responses=await originalReview(input);
+   responses.forEach(({data},i)=>{data.requestedModel=config.reviewModels[i];});
+   if(input.content.scriptureReference===refs[1])responses[0].data.questionAccuracy=94;
+   return responses;
+  };
+  assert.equal((await run(h,first)).exhausted,1);
+  const before=(await h.db.query("select * from discovery_daily_attempts where status='accepted'")).rows[0];
+  const revised=await buildRetryPlan(h.client,today);
+  assert.equal(revised.slots[0].sourceOptions[0].retain.discoveryId,before.discovery_id);
+  assert.ok(!revised.slots[1].sourceOptions.some(s=>s.reuse));
+  const retryPlan={...plan(today),slots:[revised.slots[0],...plan(today).slots.slice(1)]};
+  const retried=await h.client.rpc('discovery_daily_retry',{p_date:today,p_plan:retryPlan,p_reason:'Keep the approved opening question and revise both remaining slots.',p_operator:ADMIN});
+  assert.equal(retried.error,null);
+  const second=adapter(h,{rejectSet:true});
+  const result=await run(h,second);
+  assert.equal(second.generated,2);
+  assert.equal(result.exhausted,1);
+  assert.equal(result.published,0);
+  const copies=(await h.db.query("select * from discovery_daily_attempts where position=1 order by epoch")).rows;
+  assert.deepEqual(copies[0],before);
+  assert.equal(copies[1].discovery_id,before.discovery_id);
+  assert.deepEqual(copies[1].content,before.content);
+  assert.equal(copies[1].verification.retainedFrom.epoch,0);
+  assert.equal((await h.db.query('select * from discovery_revisions')).rows.length,3);
+  assert.equal((await h.db.query('select * from discovery_daily_set_items')).rows.length,0);
+  const third=await buildRetryPlan(h.client,today);
+  assert.ok(!third.slots.some(slot=>slot.sourceOptions.some(option=>option.retain)));
+ }finally{await h.close();}
+});
