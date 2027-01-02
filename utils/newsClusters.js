@@ -49,8 +49,21 @@ function relevantExcerpt(value, clusterTitle, sourceTitle) {
   return (relevant || text).slice(0, 3500);
 }
 
-async function assessSourceComparison(sources, clusterTitle) {
-  if (!process.env.OPENAI_API_KEY || !sources.length) return sources.map(sourceComparison);
+function articleAIEnabled() {
+  return process.env.NEWS_ARTICLE_AI_ENABLED === 'true' && Boolean(process.env.OPENAI_API_KEY);
+}
+
+async function assessSourceComparison(sources, clusterTitle, previous) {
+  if (!articleAIEnabled() || !sources.length) {
+    // Manual cluster edits can still update the timeline without erasing prior assessments.
+    const saved = new Map((Array.isArray(previous) ? previous : []).map(item => [item?.sourceId, item]));
+    return sources.map(source => {
+      const prior = saved.get(source.id);
+      if (prior && prior.usefulForCluster !== false && prior.url === source.url &&
+          prior.title === source.title && prior.publisher === source.publisher) return prior;
+      return sourceComparison(source);
+    });
+  }
   const outlookIds = [...new Set(sources.map((source) => source.outlook_id).filter(Boolean))];
   const { data: outlooks } = await supabase.from('scriptural_outlooks').select('id,article_body,ai_outlook').in('id', outlookIds);
   const byId = new Map((outlooks || []).map((outlook) => [outlook.id, outlook]));
@@ -75,7 +88,7 @@ Christian-virtues alignment separately measures truthfulness, human dignity, com
 }
 
 async function regenerateCanonicalOutlook(cluster, sources, comparison) {
-  if (!process.env.OPENAI_API_KEY || !cluster.canonical_outlook_id || !sources.length) return;
+  if (!articleAIEnabled() || !cluster.canonical_outlook_id || !sources.length) return;
   const outlookIds = [...new Set(sources.map((source) => source.outlook_id).filter(Boolean))];
   const [{ data: sourceOutlooks }, { data: canonical }] = await Promise.all([
     supabase.from('scriptural_outlooks').select('id,article_title,article_body,ai_outlook').in('id', outlookIds),
@@ -103,7 +116,7 @@ async function refreshCluster(clusterId, attempt = 0) {
   const { data: sourceRows, error: sourceError } = await supabase.from('news_article_sources').select('id,outlook_id,publisher,title,url,published_at,is_independent,evidence_excerpt').eq('story_cluster_id', clusterId).order('published_at', { ascending: false, nullsFirst: false });
   if (sourceError) throw sourceError;
   const sources = [...new Map((sourceRows || []).map((source) => [source.url, source])).values()];
-  const assessedComparison = await assessSourceComparison(sources, cluster.title);
+  const assessedComparison = await assessSourceComparison(sources, cluster.title, cluster.source_comparison);
   const rejectedSourceIds = assessedComparison.filter((source) => source.usefulForCluster === false).map((source) => source.sourceId);
   if (rejectedSourceIds.length) await supabase.from('news_article_sources').update({ story_cluster_id: null }).in('id', rejectedSourceIds);
   const usefulSources = sources.filter((source) => !rejectedSourceIds.includes(source.id));
@@ -159,6 +172,8 @@ async function reconcileOutlookCluster(outlookId, article, aiResponse) {
 }
 
 async function processRequestedClusterRegenerations(limit = 5) {
+  // Leave pending requests available to the next worker with article AI enabled.
+  if (!articleAIEnabled()) return 0;
   const { data: clusters, error } = await supabase.from('news_story_clusters').select('id,clustering_metadata').neq('status', 'archived').order('updated_at', { ascending: true }).limit(100);
   if (error) throw error;
   const pending = (clusters || []).filter((cluster) => {

@@ -1,19 +1,31 @@
-# Daily edition and token budget
+# Daily edition and News usage
 
-News defaults to one richer daily edition built directly from publisher RSS excerpts. It no longer needs newly generated article outlooks. The web news page leads with the edition; earlier article outlooks remain accessible in an optional archive. Daily email uses that same edition and refuses stale editions.
+One stored edition serves every reader. Opening Home, refreshing News, browsing earlier editions, visiting the web page and reading a newsletter do not generate articles. The archive still displays existing articles.
 
-The normal path makes one writing call (6,000 completion tokens maximum) and one independent source/Scripture review (2,000 maximum). No automatic paid retries or rewrites. Input is at most 24 fresh, deduplicated publisher excerpts, each limited to 900 characters, plus titles, attribution and links. The 8,000 completion-token ceiling includes reasoning; it excludes input tokens. Actual savings require comparing production usage before and after rollout. Per-article generation, reviews, impact scoring, cluster generation and taxonomy AI work are bypassed by the default cron entry point.
+## Daily spending policy
 
-A database claim allows only one attempt per UTC date, including concurrent invocations. Failed editions retain the previously published edition. A failed attempt needs operator investigation before manually clearing its claim; this deliberately prevents retry storms. The claim table records known successful-call token usage, including a rejected review; failures without returned usage cannot be measured there.
+| Step | Limit per UTC edition |
+| --- | --- |
+| Reserve | One insert in `news_daily_generation_runs` before reading publisher feeds. A duplicate key stops the worker even if an earlier attempt failed. A database error stops it too. |
+| Gather evidence | Up to 24 deduplicated RSS excerpts of 900 characters each, plus titles, publishers, IDs and publication times. Keep full URLs for readers. Omit them from both model requests. |
+| Write | One model request with at most 6,000 completion tokens. The serialized request before the model name must fit in 64 KiB. |
+| Review | One independent check with at most 2,000 completion tokens. The serialized request before the model name must fit in 80 KiB. Send every report once and identify each citation by ID. |
+| Publish | Only an approved draft can replace the previous edition. A rejection, timeout, malformed result or failed write ends the attempt. No automatic rewrite, operator retry or SDK retry. |
 
-## Rollout
+The daily maximum is **8,000 completion tokens**, including reasoning. Input is additional. Request bytes are a bound on the data sent, not an estimate of tokens. Both steps use the assigned model with a three-minute timeout and no second provider request for a missing model. This policy applies to the daily job. It does not set a dollar or provider-wide credit limit.
 
-1. Apply `supabase/migrations/20261112120000_news_daily_budget.sql` before deploying the backend. The generator fails closed if this table is missing.
-2. Deploy the backend and layperson web changes. The Render blueprint adds a daily edition job at 11:00 UTC (6 a.m. Eastern standard time, 7 a.m. daylight time), ahead of the briefing delivery window.
-3. Remove `NEWS_ARTICLE_AI_ENABLED=true` from existing news workers. Existing `cron-outlook` invocations redirect to the budgeted daily edition. Disable duplicate legacy article/backfill jobs outside this blueprint; scripts explicitly invoked for maintenance retain their original behavior.
-4. Check the next edition, review result, source links and `news_daily_generation_runs.tokens`. No live generation, email delivery, database migration or deployment was performed during implementation.
+## Operations
 
-To explicitly restore legacy article processing, set `NEWS_ARTICLE_AI_ENABLED=true`. The old Puppeteer install pre-hook was removed; install Chrome separately before running legacy full-text collection if needed.
+1. Keep the existing unique UTC date key from `supabase/migrations/20261112120000_news_daily_budget.sql`. This change needs no additional migration, claim reset or scheduler change. Do not delete a claim to repeat a paid attempt.
+2. Use the existing `sanctuary-daily-news-overview` at 11:00 UTC. Keep the old article worker suspended. Its default entry point delegates to the daily job and uses the same reservation. Avoid running the legacy entry point as a health check because it can consume the day's reservation.
+3. Keep `NEWS_ARTICLE_AI_ENABLED` unset or false. Explicitly enabling it allows separately billed article generation, verification backfills, reader copy repair, cluster analysis and historical replay outside the daily cap. A repair preview can spend credits even without writing results.
+4. Investigate failed reviews and feed problems before the next edition. All retired `--retry*` flags now return without calling a model, including on a new date. A timeout or missing usage never frees the reservation.
+5. In an authorized backend environment, run `node scripts/newsUsage.js` to read 30 closed UTC dates and today separately. Compare published, failed, unfinished, missing and legacy article counts. The report reads only run metadata and a count of legacy articles. It makes no model calls.
+6. Compare the totals against provider usage by model. The ledger counts returned input and completion tokens, including malformed review responses. It may only have partial usage after a failure. A missing or zero amount does not establish a free attempt. A daily total above 8,000 including inputs does not itself indicate a retry.
+
+## Offline verification
+
+Run `node --test test/dailyNewsBudget.test.js test/newsReaderReview.test.js test/newsArticleMaintenance.test.js` from the backend. The tests use model doubles and no production data. They exercise concurrent workers, previously failed reservations, retired recovery paths, missing models, timeouts, source attribution and full independent review.
 
 ## November 12 rollout verification
 
@@ -22,7 +34,3 @@ The release is based on current production `origin/main`, preserving the newer r
 Production Supabase PITR was available and a private snapshot of all 940 daily summaries was saved before the migration. An isolated PostgreSQL rehearsal verified repeat application, existing-row retention, uniqueness of daily claims, and denied anonymous access. The additive migration was applied and recorded as version `20261112120000`; all 940 summaries remained. Application rollback retains the additive schema and edition history.
 
 The existing `sanctuary-scriptural-outlook-cron` is suspended. The existing `sanctuary-daily-news-overview` replaces its former three-times-daily schedule with `0 11 * * *`. No additional daily cron service is created. The public news website uses the brief as its homepage; the previous feed lives at `/archive`. Both daily readers and the newsletter share the stored edition.
-
-## Editorial recovery
-
-Each new story uses one publisher report for its facts and attribution. After investigating a standard independent review rejection, an operator can run `node cron/dailyNewsSynopsis.js --retry-review` once for the current UTC edition. The claim requires a failed initial review. A second rejection records a distinct error prefix and preserves cumulative usage. The scheduler never supplies this flag.

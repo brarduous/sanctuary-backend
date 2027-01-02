@@ -16,10 +16,10 @@ function formatAlert(event, hour, diagnostic = {}) {
   };
   if(workflow==='cron/dailyNewsSynopsis.js'){
     switch(diagnostic.reason){
-      case 'review': lines.push('Daily News failed independent editorial review. The previous edition remains in place. Check the rejected claims in Render before retrying.'); break;
-      case 'sources': lines.push('Daily News received no fresh excerpts. Check publisher feeds before retrying.'); break;
-      case 'reference': lines.push('Daily News used an invalid Scripture reference. Check the cited verse before retrying.'); break;
-      default: lines.push('Daily News generation failed. Check the edition status and model logs before retrying.');
+      case 'review': lines.push('Daily News failed independent editorial review. The previous edition remains in place. Inspect the rejected claims in Render. No paid retry will run.'); break;
+      case 'sources': lines.push('Daily News received no fresh excerpts. Check publisher feeds before the next edition.'); break;
+      case 'reference': lines.push('Daily News used an invalid Scripture reference. Check the cited verse before the next edition.'); break;
+      default: lines.push('Daily News generation failed. Check the edition status and model logs. Keep the daily reservation in place.');
     }
   }
   if(workflow==='cron/generateDiscoveries.js'){

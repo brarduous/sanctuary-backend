@@ -4,7 +4,15 @@ const fs = require('node:fs');
 const {applyAudiencePolicy} = require('../utils/audienceContentPolicy');
 const {normalizeNewsReaderCopy, VERSION} = require('../utils/newsReaderCopy');
 const {reviewNewsReaderCopy} = require('../utils/newsReaderReview');
+
+function requireArticleAI() {
+  if (process.env.NEWS_ARTICLE_AI_ENABLED !== 'true') {
+    throw new Error('Reader copy repair requires NEWS_ARTICLE_AI_ENABLED=true even for a dry run.');
+  }
+}
+
 async function refreshNewsReaderCopy({db, openai, apply = false, limit = 3, ids, days = 1, output, concurrency = 2}) {
+  requireArticleAI();
   let query = db.from('scriptural_outlooks').select('id,article_title,article_body,article_url,ai_outlook,story_cluster_id,publish_date,created_at').eq('publication_status', 'published').is('superseded_by_outlook_id', null);
   if (ids?.length) query = query.in('id', ids.slice(0, 100));
   else query = query.gte('publish_date', new Date(Date.now() - Math.min(14, Math.max(1, days)) * 86400000).toISOString());
@@ -60,8 +68,11 @@ async function refreshNewsReaderCopy({db, openai, apply = false, limit = 3, ids,
   return audit;
 }
 module.exports = {refreshNewsReaderCopy};
-if (require.main === module) {
+async function run() {
   require('dotenv').config();
+  requireArticleAI();
   const db = require('../config/supabase'), OpenAI = require('openai');
-  refreshNewsReaderCopy({db, openai: new OpenAI(), apply: process.argv.includes('--apply'), output: process.env.NEWS_READER_COPY_AUDIT, limit: Number(process.env.NEWS_READER_COPY_LIMIT) || 3, days: Number(process.env.NEWS_READER_COPY_DAYS) || 1, ids: process.env.NEWS_READER_COPY_IDS?.split(',').map(Number).filter(Number.isFinite)}).then(audit => console.log(JSON.stringify({examined: audit.items.length, accepted: audit.items.filter(item => item.accepted).length, applied: audit.items.filter(item => item.applied).length}))).catch(error => {console.error(error.message); process.exitCode = 1;});
+  const audit = await refreshNewsReaderCopy({db, openai: new OpenAI(), apply: process.argv.includes('--apply'), output: process.env.NEWS_READER_COPY_AUDIT, limit: Number(process.env.NEWS_READER_COPY_LIMIT) || 3, days: Number(process.env.NEWS_READER_COPY_DAYS) || 1, ids: process.env.NEWS_READER_COPY_IDS?.split(',').map(Number).filter(Number.isFinite)});
+  console.log(JSON.stringify({examined: audit.items.length, accepted: audit.items.filter(item => item.accepted).length, applied: audit.items.filter(item => item.applied).length}));
 }
+if (require.main === module) run().catch(error => {console.error(error.message); process.exitCode = 1;});

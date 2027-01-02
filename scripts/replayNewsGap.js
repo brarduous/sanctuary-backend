@@ -2,8 +2,6 @@ require('dotenv').config();
 
 const axios = require('axios');
 const { parseNewsHtml } = require('../utils/newsHtml');
-const supabase = require('../config/supabase');
-const { generateAndSaveScripturalOutlook } = require('../cron/generateScripturalOutlook');
 const { wordCount } = require('../utils/newsEvidence');
 
 const since = process.env.NEWS_REPLAY_SINCE || '2026-07-27T00:00:00.000Z';
@@ -77,6 +75,12 @@ async function restoreCandidate(row) {
 }
 
 async function replay() {
+  // The shared cron would otherwise spend the daily edition attempt on a replay.
+  if (process.env.NEWS_ARTICLE_AI_ENABLED !== 'true') {
+    throw new Error('Historical news replay requires NEWS_ARTICLE_AI_ENABLED=true.');
+  }
+  const supabase = require('../config/supabase');
+  const { generateAndSaveScripturalOutlook } = require('../cron/generateScripturalOutlook');
   const { data: candidates, error } = await supabase
     .from('news_discovery_candidates')
     .select('id,canonical_url,title,publisher,published_at,thumbnail_url')

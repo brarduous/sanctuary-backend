@@ -1,10 +1,5 @@
 require('dotenv').config();
 
-const supabase = require('../config/supabase');
-const { getScripturalOutlookPrompt, getScripturalOutlookArticleInputPrompt } = require('../prompts');
-const { attachCorroboratingSources, callOpenAIAndProcessResult, persistNewsVerification } = require('../cron/generateScripturalOutlook');
-const { logEvent } = require('../utils/helpers');
-
 const EDITORIAL_FIELDS = [
   'newsSummary', 'sourceAndFramingAnalysis', 'biblicalReflection', 'citedPassages',
   'faithfulResponse', 'congregationalImplications', 'ministryActions',
@@ -28,6 +23,13 @@ async function run() {
   if (process.env.NODE_ENV !== 'production' || process.env.NEWS_BACKFILL_APPROVED !== 'recent-24h') {
     throw new Error('Set NODE_ENV=production and NEWS_BACKFILL_APPROVED=recent-24h for the bounded production backfill.');
   }
+  if (process.env.NEWS_ARTICLE_AI_ENABLED !== 'true') {
+    throw new Error('News verification backfill requires NEWS_ARTICLE_AI_ENABLED=true.');
+  }
+  const supabase = require('../config/supabase');
+  const { getScripturalOutlookPrompt, getScripturalOutlookArticleInputPrompt } = require('../prompts');
+  const { attachCorroboratingSources, callOpenAIAndProcessResult, persistNewsVerification } = require('../cron/generateScripturalOutlook');
+  const { logEvent } = require('../utils/helpers');
   const hours = Math.min(24, Math.max(1, Number.parseInt(process.env.NEWS_BACKFILL_HOURS, 10) || 24));
   const limit = Math.min(200, Math.max(1, Number.parseInt(process.env.NEWS_BACKFILL_LIMIT, 10) || 100));
   const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
@@ -57,7 +59,7 @@ async function run() {
   async function processArticle(article) {
     try {
       const promptInput = await getScripturalOutlookArticleInputPrompt(article, { categories: [], topics: [] });
-      const generated = await callOpenAIAndProcessResult(systemPrompt, promptInput, 'news_writer', 10000, 'json_object');
+      const generated = await callOpenAIAndProcessResult(systemPrompt, promptInput, 10000, 'json_object');
       if (!generated || typeof generated !== 'object') throw new Error('Model did not return structured JSON.');
       const verification = await persistNewsVerification(article.id, article, generated.originalArticleAssessment || {});
       if (verification.confidenceScore < 90) {

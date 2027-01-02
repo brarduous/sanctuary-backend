@@ -19,93 +19,156 @@ test('daily source input rejects stale, future, duplicate, short and unauthorize
 });
 
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-function pipeline({duplicate=false,accepted=true,existingStatus,existingTokens,existingError,finishReason='stop'}={}) {
- const calls=[],writes=[];
+
+// Use the real worker and independent review request. Only persistence, model
+// transport, feeds and editorial input are faked. No external calls are possible.
+function pipeline({duplicate=false,accepted=true,finishReason='stop',draftFailure,reviewFailure,
+  claimError,empty=false,prompt='Daily news',reviewContent,largeCopy=false}={}) {
+ const calls=[], writes=[], claims=new Set();
+ let feeds=0;
  const db={from(table){return {
-   insert(payload){writes.push({table,payload}); if(table==='news_daily_generation_runs')return {error:duplicate ? {code:'23505'}:null};return {select:async()=>({data:[payload]})};},
-   update(payload){
+   insert(payload) {
+     if (table==='news_daily_generation_runs') {
+       if (claimError) return {error:claimError};
+       if (duplicate || claims.has(payload.edition_date)) return {error:{code:'23505'}};
+       claims.add(payload.edition_date);
+       writes.push({table,payload});
+       return {error:null};
+     }
      writes.push({table,payload});
-     if(payload.status !== 'started') return {eq:async()=>({error:null})};
-     const filters={};
-     const query={
-       eq(key,value){filters[key]=value;return query;},
-       like(key,value){filters.prefix=value.slice(0,-1);return query;},
-       select(){return query;},
-       async maybeSingle(){
-         assert.equal(filters.edition_date,new Date().toISOString().slice(0,10));
-         assert.equal(filters.status,'failed');
-         const eligible=filters.prefix?existingError?.startsWith(filters.prefix):filters.error===undefined?filters.tokens===existingTokens:filters.error===existingError;
-         return {data:filters.status===existingStatus && eligible ? {tokens:existingTokens,error:existingError} : null};
-       }
-     };
-     return query;
-   }
+     return {select:async()=>({data:[payload]})};
+   },
+   update(payload) {
+     assert.ok(['failed','completed'].includes(payload.status));
+     writes.push({table,payload});
+     return {eq:async()=>({error:null})};
+   },
  };}};
- class OpenAI { constructor(options){assert.equal(options.maxRetries,0);this.chat={completions:{create:async request=>{calls.push(request);return {choices:[{finish_reason:finishReason,message:{content:'{}'}}],usage:{total_tokens:100}};}}};} }
- const module={exports:{}};
- const replacements={
-  '@supabase/supabase-js':{createClient:()=>db},openai:OpenAI,dotenv:{config(){}},
-  '../prompts':{getDailyNewsSynopsisPrompt:async()=> 'Daily news'},
-  '../utils/newsBrief':{parseDailyEditionResponse:()=>({synopsis:'Summary',details:'Details',stories:[],thought_to_remember:'Thought',prayer:'Prayer',tokens:100})},
-  '../utils/dailyNewsSources':{fetchDailyBriefSources:async()=>[{title:'Reported story'}]},
-  '../utils/newsReaderReview':{reviewNewsReaderCopy:async(client,options)=>{calls.push(options);if(Array.isArray(accepted))return {accepted:accepted.shift(),issues:["Unsupported claim"],tokens:20};return {accepted,issues:accepted?[]:['Unsupported claim'],tokens:20};}},
-  '../utils/modelRegistry':{chatCompletion:(client,_workflow,request)=>client.chat.completions.create(request)},
-  '../utils/helpers':{logEvent:async()=>{}}
+ class OpenAI {
+   constructor(options) {
+     assert.equal(options.maxRetries,0);
+     assert.equal(options.timeout,180000);
+     this.chat={completions:{create:async (request,options)=>{
+       calls.push(request);
+       if(request.model==='news_writer-test') {
+         if (draftFailure) throw draftFailure;
+         return {choices:[{finish_reason:finishReason,message:{content:'{}'}}],usage:{total_tokens:100}};
+       }
+       assert.equal(request.model,'news_reviewer-test');
+       assert.equal(options.maxRetries,0);
+       if (reviewFailure) throw reviewFailure;
+       const result={supported:accepted,biblicalContextSound:true,audienceFit:true,
+         tldrIncludesChristianJudgment:true,issues:accepted?[]:['Unsupported claim']};
+       const content=reviewContent??JSON.stringify(result);
+       return {choices:[{finish_reason:'stop',message:{content}}],usage:{total_tokens:20}};
+     }}};
+   }
+ }
+ const registry={resolveModel:async role=>role+'-test',trackModelCall:(_role,_model,invoke)=>invoke()};
+ const modules={
+   '@supabase/supabase-js':{createClient:()=>db},openai:OpenAI,dotenv:{config(){}},
+   '../prompts':{getDailyNewsSynopsisPrompt:async()=>prompt},
+   '../utils/newsBrief':{parseDailyEditionResponse:(_text,tokens,sources)=>({
+     synopsis:'Summary',details:largeCopy?'x'.repeat(81000):'Details',
+     stories:[{sourceReports:sources,christianAssessment:{scriptureReference:'Micah 6:8'}}],
+     thought_to_remember:'Thought',prayer:'Prayer',tokens,
+   })},
+   '../utils/dailyNewsSources':{fetchDailyBriefSources:async()=>{
+     feeds++;
+     return empty?[]:[{id:1,title:'Reported story',publisher:'Test',excerpt:'Evidence for review',url:'https://example.com/'+ 'x'.repeat(90000)}];
+   }},
+   './modelRegistry':registry,'../utils/modelRegistry':registry,
+   './discoveryScripture':{scriptureEvidence:()=>({source:{excerpt:'Test scripture'}})},
+   '../utils/helpers':{logEvent:async()=>{}},
  };
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../cron/dailyNewsSynopsis.js'),'utf8'),{require:name=>{if(!(name in replacements))throw new Error(name);return replacements[name];},module,process:{env:{}},console:{log(){},error(){}},Date});
- return {run:module.exports.generateDailyNewsSynopsisFromLast24h,calls,writes};
+ function load(file) {
+   const module={exports:{}};
+   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),{
+     require:name=>{if(!Object.hasOwn(modules,name)) throw new Error('Unexpected dependency '+name);return modules[name];},
+     module,process:{env:{}},console:{log(){},error(){}},Date,Buffer,
+   });
+   return module.exports;
+ }
+ modules['../utils/newsReaderReview']=load('utils/newsReaderReview.js');
+ const run=load('cron/dailyNewsSynopsis.js').generateDailyNewsSynopsisFromLast24h;
+ return {run,calls,writes,get feeds(){return feeds;}};
 }
-test('duplicate daily invocation makes no model calls',async()=>{
- const p=pipeline({duplicate:true});await p.run();assert.equal(p.calls.length,0);
+
+test('one UTC claim admits only one worker under overlap, late calls and duplicate cron delivery',async()=>{
+ const p=pipeline();
+ const results=await Promise.all(Array.from({length:12},()=>p.run()));
+ assert.equal(results.filter(r=>r?.skipped).length,11);
+ assert.equal(p.feeds,1);
+ assert.equal(p.calls.length,2);
+ assert.equal(p.writes.filter(w=>w.table==='daily_news_synopses').length,1);
+ assert.equal((await p.run()).skipped,true);
+ assert.equal(p.calls.length,2);
 });
-test('operator retries only a failed zero-token edition',async()=>{
- const failed=pipeline({duplicate:true,existingStatus:'failed',existingTokens:0});
- await failed.run({retryFailed:true});
- assert.equal(failed.calls.length,2);
- assert.ok(failed.writes.some(w=>w.payload.status==='completed' && w.payload.error===null));
- for(const [existingStatus,existingTokens] of [['started',0],['completed',0],['failed',100]]){
-   const blocked=pipeline({duplicate:true,existingStatus,existingTokens});
-   assert.equal((await blocked.run({retryFailed:true})).skipped,true);
-   assert.equal(blocked.calls.length,0);
+test('existing claims and retired operator recovery switches cannot start a paid attempt',async()=>{
+ for (const duplicate of [false,true]) {
+   const p=pipeline({duplicate});
+   for (const key of ['retryReview','retryFailed','retryInvalidReference','retryAssessmentReview','retryRewrite','retry']) {
+     assert.equal((await p.run({[key]:true})).skipped,true);
+   }
+   if (duplicate) assert.equal((await p.run()).skipped,true);
+   assert.equal(p.calls.length,0);assert.equal(p.feeds,0);assert.equal(p.writes.length,0);
  }
 });
-test('explicit reference recovery preserves prior spend and only reclaims the original validation failure',async()=>{
- const options={duplicate:true,existingStatus:'failed',existingTokens:100};
- const exact=pipeline({...options,existingError:'Use a focused Scripture reference for the TLDR assessment.'});
- await exact.run({retryInvalidReference:true});
- assert.ok(exact.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===220));
- const blocked=pipeline({...options,existingError:'Reference recovery failed: invalid reference'});
- assert.equal((await blocked.run({retryInvalidReference:true})).skipped,true);
- assert.equal(blocked.calls.length,0);
+test('an unavailable budget ledger, missing reports or oversized input causes no paid calls',async()=>{
+ for(const opts of [{claimError:new Error('offline')},{empty:true},{prompt:'é'.repeat(40000)}]){
+   const p=pipeline(opts);
+   await assert.rejects(p.run(),/offline|No fresh|byte budget/);
+   assert.equal(p.calls.length,0);
+   assert.ok(!p.writes.some(w=>w.table==='daily_news_synopses'));
+ }
 });
-test('assessment recovery reclaims only the previous reference recovery review failure',async()=>{
- const options={duplicate:true,existingStatus:'failed',existingTokens:220};
- const allowed=pipeline({...options,existingError:'Reference recovery failed: Daily brief failed quality review: refine assessment'});
- await allowed.run({retryAssessmentReview:true});
- assert.ok(allowed.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===340));
- const blocked=pipeline({...options,existingError:'Assessment review recovery failed: Daily brief failed quality review: refine assessment'});
- assert.equal((await blocked.run({retryAssessmentReview:true})).skipped,true);
+test('a missing model or a timeout still consumes the daily reservation',async()=>{
+ for (const draftFailure of [Object.assign(new Error('unknown model'),{status:404}),new Error('timeout')]){
+   const p=pipeline({draftFailure});
+   await assert.rejects(p.run(),/unknown model|timeout/);
+   assert.equal((await p.run()).skipped,true);
+   assert.equal((await p.run({retryFailed:true})).skipped,true);
+   assert.equal(p.calls.length,1);
+   assert.ok(p.writes.some(w=>w.payload.status==='failed'&&w.payload.tokens===null));
+ }
 });
-test('daily generation makes one capped draft and one capped review',async()=>{
- const p=pipeline();await p.run();assert.equal(p.calls.length,2);assert.equal(p.calls[0].max_completion_tokens,6000);assert.equal(p.calls[1].maxTokens,2000);
+test('daily generation makes one capped draft and one capped independent review',async()=>{
+ const p=pipeline();await p.run();
+ assert.deepEqual(p.calls.map(c=>c.max_completion_tokens),[6000,2000]);
  assert.equal(p.calls[0].response_format.json_schema.schema.properties.stories.items.properties.sourceReportIds.maxItems,1);
  const reference=p.calls[0].response_format.json_schema.schema.properties.stories.items.properties.christianAssessment.properties.scriptureReference;
  assert.match('Micah 6:8',new RegExp(reference.pattern));
  assert.doesNotMatch('Micah 6:6-10',new RegExp(reference.pattern));
  assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===120));
+ for(const call of p.calls){
+   const content=call.messages[1].content;
+   assert.doesNotMatch(content,/example\.com/);
+   assert.equal(content.split('Evidence for review').length,2);
+ }
+ const review=JSON.parse(p.calls[1].messages[1].content);
+ assert.deepEqual(review.copy.stories[0].sourceReportIds,[1]);
+ assert.equal(review.source[0].id,1);
+ const stored=p.writes.find(w=>w.table==='daily_news_synopses').payload[0];
+ assert.equal(stored.stories[0].sourceReports[0].url,stored.sources[0].url);
+ assert.match(stored.sources[0].url,/^https:\/\/example\.com/);
 });
-test('an incomplete draft records its usage without reviewing or publishing',async()=>{
+test('an incomplete draft records usage without reviewing or publishing',async()=>{
  const p=pipeline({finishReason:'length'});
  await assert.rejects(p.run(),/completion budget/);
  assert.equal(p.calls.length,1);
- assert.ok(p.writes.some(w=>w.payload.status==='failed' && w.payload.tokens===100));
+ assert.ok(p.writes.some(w=>w.payload.status==='failed'&&w.payload.tokens===100));
  assert.ok(!p.writes.some(w=>w.table==='daily_news_synopses'));
 });
-test('two rejected reviews preserve previous edition and stop',async()=>{
- const p=pipeline({accepted:false});await assert.rejects(p.run(),/Unsupported claim/);assert.equal(p.calls.length,4);
- assert.match(p.calls[2].messages[1].content,/Unsupported claim/);
- assert.ok(p.writes.some(w=>w.payload.status==="failed" && w.payload.tokens===240));
- assert.ok(!p.writes.some(w=>w.table==='daily_news_synopses'));assert.ok(p.writes.some(w=>w.payload.status==='failed'));
+test('review rejection, invalid responses, timeouts and oversized copy never trigger rewrites',async()=>{
+ for(const [options,expected,known] of [[{accepted:false},2,120],[{reviewContent:'bad json'},2,120],
+    [{reviewFailure:new Error('timeout')},2,100],[{largeCopy:true},1,100]]) {
+   const p=pipeline(options);
+   await assert.rejects(p.run(),/Unsupported claim|JSON|timeout|byte budget/);
+   assert.equal((await p.run()).skipped,true);
+   assert.equal(p.calls.length,expected);
+   assert.ok(p.writes.some(w=>w.payload.status==='failed' && w.payload.tokens===known));
+   assert.ok(!p.writes.some(w=>w.table==='daily_news_synopses'));
+ }
 });
 test('email renders the shared edition and safely links to original reporting without article outlooks',()=>{
  const module={exports:{}};
@@ -129,32 +192,33 @@ test('queued article and brief rewrites are protected without paid model calls',
  const result=await runReplacements({db,client:{chat:{completions:{create:async()=>{paid++;throw Error('Unexpected paid call');}}}},scanPending:false,limit:3});
  assert.equal(paid,0);assert.equal(result.protected,2);assert.deepEqual(actions,['protected','protected']);
 });
-test('manual review retry is bounded and accounts for both attempts',async()=>{
- const options={duplicate:true,existingStatus:'failed',existingTokens:150,existingError:'Daily brief failed quality review: unsupported'};
- const p=pipeline({...options,accepted:false});
- await assert.rejects(p.run({retryReview:true}),/Unsupported claim/);
- const failure=p.writes.find(w=>w.payload.status==='failed').payload;
- assert.equal(failure.tokens,270);
- const second=pipeline({...options,existingError:failure.error});
- assert.equal((await second.run({retryReview:true})).skipped,true);
- assert.equal(second.calls.length,0);
-});
 
-test('only the independently approved rewrite publishes and both attempts count',async()=>{
- const p=pipeline({accepted:[false,true]});
- await p.run();
- assert.equal(p.calls.length,4);
- assert.equal(p.writes.filter(w=>w.table==='daily_news_synopses').length,1);
- assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===240));
-});
-
-test('guided recovery uses the prior critique once and cannot reclaim itself',async()=>{
- const failed={duplicate:true,existingStatus:'failed',existingTokens:240,existingError:'Editorial recovery failed: Daily brief failed quality review: missing principle'};
- const p=pipeline(failed);
- await p.run({retryRewrite:true});
- assert.match(p.calls[0].messages[1].content,/missing principle/);
- assert.ok(p.writes.some(w=>w.payload.status==='completed' && w.payload.tokens===360));
- const denied=pipeline({...failed,existingError:'Guided rewrite failed: Daily brief failed quality review: missing principle'});
- assert.equal((await denied.run({retryRewrite:true})).skipped,true);
- assert.equal(denied.calls.length,0);
+test('usage report separates today, missing usage, failures and legacy article creation without writes', async () => {
+  const {readNewsUsage}=require('../scripts/newsUsage');
+  const rows=[
+    {edition_date:'2026-12-03',status:'completed',tokens:13000},
+    {edition_date:'2026-12-04',status:'failed',tokens:null},
+    {edition_date:'2026-12-05',status:'failed',tokens:0},
+    {edition_date:'2026-12-06',status:'started',tokens:null},
+    {edition_date:'2027-01-02',status:'failed',tokens:20000},
+  ];
+  const db={from(table){return {
+    select(fields,options){
+      if(table==='news_daily_generation_runs')assert.equal(fields,'edition_date,status,tokens');
+      else {assert.equal(table,'scriptural_outlooks');assert.deepEqual(options,{head:true,count:'exact'});}
+      return this;
+    },
+    gte(key,val){assert.equal(val,key==='created_at'?'2026-12-03T00:00:00Z':'2026-12-03');return this;},
+    lte(key,val){assert.equal(key,'edition_date');assert.equal(val,'2027-01-02');return this;},
+    lt(key,val){assert.equal(key,'created_at');assert.equal(val,'2027-01-02T00:00:00Z');return {count:0};},
+    order(){return {data:rows};},
+  };}};
+  const report=await readNewsUsage(db,new Date('2027-01-02T23:59:59Z'));
+  assert.equal(report.today.tokens,20000);
+  assert.equal(report.last30.reportedTokens,13000);
+  assert.equal(report.missingDates,26);
+  assert.equal(report.failed.reportedZero,1);
+  assert.equal(report.failed.unreported,1);
+  assert.equal(report.unfinished.days,1);
+  assert.equal(report.legacyArticlesCreated,0);
 });
